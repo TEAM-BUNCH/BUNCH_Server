@@ -1,0 +1,7 @@
+# 이 파일을 pg_hba.conf 로 복사한 뒤 <PROD_APP_VPC_IP> 를 가비아 VPC 운영 앱 서버의 사설 IP 로 교체한다.
+# 비SSL(host) 원격 접속은 허용하지 않으며, SSL 클라이언트(hostssl) + 앱 서버 IP만 허용한다.
+# TYPE  DATABASE        USER            ADDRESS                 METHOD
+local   all             all                                     scram-sha-256
+hostssl bunch           bunch           <PROD_APP_VPC_IP>/32    scram-sha-256
+host    all             all             127.0.0.1/32            scram-sha-256
+host    all             all             ::1/128                 scram-sha-256
