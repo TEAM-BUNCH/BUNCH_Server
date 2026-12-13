@@ -1,14 +1,17 @@
 package com.bunch.photo.api
 
 import com.bunch.global.common.ApiResponse
-import com.bunch.global.exception.BusinessException
-import com.bunch.global.exception.ErrorCode
-import com.bunch.photo.domain.PhotoSourceType
-import com.bunch.photo.domain.UtcOffset
+import com.bunch.photo.api.dto.PhotoCompleteRequest
 import com.bunch.photo.api.dto.PhotoDateChangeRequest
 import com.bunch.photo.api.dto.PhotoDeleteRequest
+import com.bunch.photo.api.dto.PhotoPresignRequest
+import com.bunch.photo.api.dto.PhotoPresignResponse
+import com.bunch.photo.api.dto.PhotoUploadMetadataInput
+import com.bunch.photo.api.dto.PhotoUploadMetadataValidator
 import com.bunch.photo.api.dto.PhotoUploadRequest
 import com.bunch.photo.api.dto.PhotoUploadResponse
+import com.bunch.photo.api.dto.PhotoUploadStatusListResponse
+import com.bunch.photo.api.dto.PhotoUploadStatusResponse
 import com.bunch.photo.application.PhotoService
 import com.bunch.photo.application.PhotoUploadCommand
 import org.springframework.http.MediaType
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/bunches/{bunchId}/photos")
@@ -41,54 +45,65 @@ class PhotoController(
         return ApiResponse.ok(PhotoUploadResponse(result.photoId, result.kind))
     }
 
+    @PostMapping("/presign")
+    fun presign(
+        @AuthenticationPrincipal userId: String,
+        @PathVariable bunchId: Long,
+        @RequestBody request: PhotoPresignRequest
+    ): ApiResponse<PhotoPresignResponse> {
+        val command = toCommand(request, bunchId, userId.toLong())
+        return ApiResponse.ok(
+            photoService.presignUpload(
+                command = command,
+                contentType = request.contentType,
+                contentLength = request.contentLength,
+                fileHash = request.fileHash
+            )
+        )
+    }
+
+    @PostMapping("/complete")
+    fun complete(
+        @AuthenticationPrincipal userId: String,
+        @PathVariable bunchId: Long,
+        @RequestBody request: PhotoCompleteRequest
+    ): ApiResponse<PhotoUploadStatusResponse> =
+        ApiResponse.ok(photoService.completeUpload(userId.toLong(), bunchId, request.uploadId))
+
+    @GetMapping("/uploads/{uploadId}")
+    fun uploadStatus(
+        @AuthenticationPrincipal userId: String,
+        @PathVariable bunchId: Long,
+        @PathVariable uploadId: UUID
+    ): ApiResponse<PhotoUploadStatusResponse> =
+        ApiResponse.ok(photoService.getUploadStatus(userId.toLong(), bunchId, uploadId))
+
+    @GetMapping("/uploads")
+    fun uploadStatuses(
+        @AuthenticationPrincipal userId: String,
+        @PathVariable bunchId: Long,
+        @RequestParam ids: List<UUID>
+    ): ApiResponse<PhotoUploadStatusListResponse> =
+        ApiResponse.ok(photoService.getUploadStatuses(userId.toLong(), bunchId, ids))
+
     private fun toCommand(
-        request: PhotoUploadRequest,
+        request: PhotoUploadMetadataInput,
         bunchId: Long,
         memberId: Long
-    ) = PhotoUploadCommand(
-        bunchId = bunchId,
-        memberId = memberId,
-        uploadBatchId = request.uploadBatchId,
-        capturedDate = request.capturedDate,
-        capturedTime = request.capturedTime,
-        originalFileHash = request.originalFileHash,
-        capturedUtcOffset = checkedUtcOffset(request.capturedUtcOffset),
-        sourceType = checkedSourceType(request.sourceType),
-        capturedMillis = checkedMillis(request.capturedMillis),
-        deviceModel = checkedDeviceModel(request.deviceModel)
-    )
-
-    private fun checkedMillis(capturedMillis: String?): Int? {
-        val text = capturedMillis?.takeIf { it.isNotEmpty() } ?: return null
-        if (!MILLIS.matches(text)) throw BusinessException(ErrorCode.INVALID_INPUT)
-        return text.toInt()
-    }
-
-    private fun checkedDeviceModel(deviceModel: String?): String? {
-        val model = deviceModel?.trim { it.isWhitespace() || it.isISOControl() }?.takeIf { it.isNotEmpty() }
-            ?: return null
-        if (model.length > MAX_DEVICE_MODEL_LENGTH || model.any { it.isISOControl() }) return null
-        return model
-    }
-
-    private fun checkedUtcOffset(capturedUtcOffset: String?): String? {
-        val offset = capturedUtcOffset?.takeIf { it.isNotEmpty() } ?: return null
-        if (!UtcOffset.isValid(offset)) throw BusinessException(ErrorCode.INVALID_INPUT)
-        return offset
-    }
-
-    private fun checkedSourceType(sourceType: String?): PhotoSourceType? =
-        when (sourceType?.takeIf { it.isNotEmpty() }) {
-            null, "UNKNOWN" -> null
-            "CAMERA" -> PhotoSourceType.CAMERA
-            "SCREENSHOT" -> PhotoSourceType.SCREENSHOT
-            "SAVED_IMAGE" -> PhotoSourceType.SAVED
-            else -> throw BusinessException(ErrorCode.INVALID_INPUT)
-        }
-
-    private companion object {
-        val MILLIS = Regex("[0-9]{3}")
-        const val MAX_DEVICE_MODEL_LENGTH = 64
+    ): PhotoUploadCommand {
+        val metadata = PhotoUploadMetadataValidator.validate(request)
+        return PhotoUploadCommand(
+            bunchId = bunchId,
+            memberId = memberId,
+            uploadBatchId = metadata.uploadBatchId,
+            capturedDate = metadata.capturedDate,
+            capturedTime = metadata.capturedTime,
+            originalFileHash = metadata.originalFileHash,
+            capturedUtcOffset = metadata.capturedUtcOffset,
+            sourceType = metadata.sourceType,
+            capturedMillis = metadata.capturedMillis,
+            deviceModel = metadata.deviceModel
+        )
     }
 
     @GetMapping

@@ -1,5 +1,6 @@
 package com.bunch.global.job
 
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -8,7 +9,8 @@ import java.time.Instant
 
 @Service
 class AsyncJobService(
-    private val jobs: AsyncJobRepository
+    private val jobs: AsyncJobRepository,
+    private val events: ApplicationEventPublisher? = null
 ) {
     /**
      * Registers a job in the caller's transaction, so the job exists exactly when the owner's change commits.
@@ -25,7 +27,11 @@ class AsyncJobService(
         require(!delay.isNegative)
 
         val now = Instant.now()
-        return jobs.insertIfNoActive(jobType, targetKey, now.plus(delay), now) == 1
+        val inserted = jobs.insertIfNoActive(jobType, targetKey, now.plus(delay), now) == 1
+        if (inserted && delay.isZero) {
+            events?.publishEvent(AsyncJobEnqueuedEvent(jobType))
+        }
+        return inserted
     }
 
     private companion object {

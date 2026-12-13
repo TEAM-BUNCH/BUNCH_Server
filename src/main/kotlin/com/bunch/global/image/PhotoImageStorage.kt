@@ -7,6 +7,9 @@ import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.web.multipart.MultipartFile
 import java.io.IOException
+import java.time.Duration
+import java.util.Base64
+import java.util.HexFormat
 import java.util.UUID
 
 @Service
@@ -27,6 +30,14 @@ class PhotoImageStorage(
         val bytes = try {
             file.inputStream.use { it.readNBytes(MAX_BYTES + 1) }
         } catch (_: IOException) {
+            reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
+        }
+        return inspectBytes(bytes, file.contentType)
+    }
+
+    /** Inspects raw JPEG bytes without decoding pixels. Shared by multipart uploads and async staging workers. */
+    fun inspectBytes(bytes: ByteArray, contentType: String? = MediaType.IMAGE_JPEG_VALUE): PhotoImage {
+        if (!contentType.equals(MediaType.IMAGE_JPEG_VALUE, ignoreCase = true)) {
             reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
         }
         if (bytes.size > MAX_BYTES) reject(PhotoImageRejection.TOO_LARGE)
@@ -52,6 +63,44 @@ class PhotoImageStorage(
         }
     }
 
+    fun signStagingPut(
+        key: String,
+        contentLength: Long,
+        sha256Hex: String? = null,
+        expiresIn: Duration = DEFAULT_PUT_EXPIRATION
+    ): PresignedPut = try {
+        val sha256Base64 = sha256Hex?.let {
+            Base64.getEncoder().encodeToString(HexFormat.of().parseHex(it))
+        }
+        objects.signPut(
+            key = key,
+            contentLength = contentLength,
+            contentType = MediaType.IMAGE_JPEG_VALUE,
+            sha256Base64 = sha256Base64,
+            expiresIn = expiresIn
+        )
+    } catch (_: Exception) {
+        throw BusinessException(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED)
+    }
+
+    fun headStaging(key: String): StagingObjectHead? = try {
+        objects.headStaging(key)
+    } catch (_: Exception) {
+        throw BusinessException(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED)
+    }
+
+    fun readStaging(key: String): ByteArray? {
+        val bytes = try {
+            objects.getStagingBytes(key, MAX_BYTES)
+        } catch (_: Exception) {
+            throw BusinessException(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED)
+        } ?: return null
+        if (bytes.size > MAX_BYTES) reject(PhotoImageRejection.TOO_LARGE)
+        return bytes
+    }
+
+    fun deleteStaging(key: String?) = objects.deleteStaging(key)
+
     fun upload(image: PhotoImage): StoredImage {
         // Validate/decode once before any remote write; both original and thumbnail are stored as WebP.
         val pair = try {
@@ -75,7 +124,8 @@ class PhotoImageStorage(
 
     private fun reject(reason: PhotoImageRejection): Nothing = throw PhotoImageRejectedException(reason)
 
-    private companion object {
+    companion object {
         const val MAX_BYTES = 30 * 1024 * 1024
+        val DEFAULT_PUT_EXPIRATION: Duration = Duration.ofMinutes(10)
     }
 }

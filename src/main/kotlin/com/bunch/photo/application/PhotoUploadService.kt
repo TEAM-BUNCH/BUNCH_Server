@@ -66,13 +66,7 @@ class PhotoUploadService(
         }
 
     fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult {
-        // Photo rejects a time without a date, which would otherwise surface as a server error.
-        if (command.capturedTime != null && command.capturedDate == null) fail(ErrorCode.INVALID_INPUT)
-        // The milliseconds are a part of the capture time, so they mean nothing without it.
-        if (command.capturedMillis != null && command.capturedTime == null) fail(ErrorCode.INVALID_INPUT)
-        if (command.originalFileHash != null && !Photo.isSha256Hex(command.originalFileHash)) {
-            fail(ErrorCode.INVALID_INPUT)
-        }
+        validateCommand(command)
         val hash = Sha256.hex(image.bytes)
         // Decoding the image takes a while, so it is read outside the transactions that hold the locks: before the
         // first one only when an original hash is to be checked against a stored photo, otherwise after it.
@@ -95,6 +89,37 @@ class PhotoUploadService(
         // Someone stored the same file while this one was uploading; the new copy is not used.
         if (result.kind != PhotoUploadKind.STORED) storage.delete(file.objectKey)
         return result
+    }
+
+    /**
+     * Checks command fields, bunch membership, and limits before issuing a presigned PUT URL, and
+     * short-circuits with MERGED/ALREADY_UPLOADED when an exact [fileHash] match already exists.
+     */
+    internal fun precheckAndTryJoinByFileHash(
+        command: PhotoUploadCommand,
+        fileHash: String?
+    ): PhotoUploadResult? {
+        validateCommand(command)
+        if (fileHash != null && !Photo.isSha256Hex(fileHash)) fail(ErrorCode.INVALID_INPUT)
+        return transaction.execute {
+            val locked = lockForUpload(command)
+            if (fileHash != null) {
+                photos.findByBunchIdAndFileHash(command.bunchId, fileHash)
+                    ?.let { return@execute joinUpload(locked, command, it) }
+            }
+            requireRoomForNewPhoto(command)
+            null
+        }
+    }
+
+    private fun validateCommand(command: PhotoUploadCommand) {
+        // Photo rejects a time without a date, which would otherwise surface as a server error.
+        if (command.capturedTime != null && command.capturedDate == null) fail(ErrorCode.INVALID_INPUT)
+        // The milliseconds are a part of the capture time, so they mean nothing without it.
+        if (command.capturedMillis != null && command.capturedTime == null) fail(ErrorCode.INVALID_INPUT)
+        if (command.originalFileHash != null && !Photo.isSha256Hex(command.originalFileHash)) {
+            fail(ErrorCode.INVALID_INPUT)
+        }
     }
 
     private fun beforeUpload(command: PhotoUploadCommand, hash: String, fingerprint: Long?): PhotoUploadResult? {

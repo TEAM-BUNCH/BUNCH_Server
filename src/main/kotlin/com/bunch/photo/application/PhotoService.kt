@@ -13,7 +13,10 @@ import com.bunch.photo.api.dto.PhotoDateChangeResponse
 import com.bunch.photo.api.dto.PhotoDeleteResponse
 import com.bunch.photo.api.dto.PhotoDetailResponse
 import com.bunch.photo.api.dto.PhotoListResponse
+import com.bunch.photo.api.dto.PhotoPresignResponse
 import com.bunch.photo.api.dto.PhotoUndatedResponse
+import com.bunch.photo.api.dto.PhotoUploadStatusListResponse
+import com.bunch.photo.api.dto.PhotoUploadStatusResponse
 import com.bunch.photo.domain.DateSource
 import com.bunch.photo.domain.Photo
 import com.bunch.photo.domain.PhotoRepository
@@ -45,6 +48,7 @@ class PhotoService(
     private val events: ApplicationEventPublisher,
     private val deletionCallbacks: ObjectProvider<PhotoFinalDeletionCallback>,
     private val photoUpload: PhotoUploadService,
+    private val photoPresignedUpload: PhotoPresignedUploadService,
     private val photoQuery: PhotoQueryService
 ) {
     /** Reads a complete, READY photo selection in the caller's requested order. */
@@ -77,6 +81,22 @@ class PhotoService(
 
     fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult =
         photoUpload.upload(command, image)
+
+    fun presignUpload(
+        command: PhotoUploadCommand,
+        contentType: String,
+        contentLength: Long,
+        fileHash: String?
+    ): PhotoPresignResponse = photoPresignedUpload.presign(command, contentType, contentLength, fileHash)
+
+    fun completeUpload(userId: Long, bunchId: Long, uploadId: UUID): PhotoUploadStatusResponse =
+        photoPresignedUpload.complete(userId, bunchId, uploadId)
+
+    fun getUploadStatus(userId: Long, bunchId: Long, uploadId: UUID): PhotoUploadStatusResponse =
+        photoPresignedUpload.getStatus(userId, bunchId, uploadId)
+
+    fun getUploadStatuses(userId: Long, bunchId: Long, uploadIds: List<UUID>): PhotoUploadStatusListResponse =
+        photoPresignedUpload.getStatuses(userId, bunchId, uploadIds)
 
     fun list(userId: Long, bunchId: Long, uploaderId: Long?, cursor: String?, size: Int): PhotoListResponse =
         photoQuery.list(userId, bunchId, uploaderId, cursor, size)

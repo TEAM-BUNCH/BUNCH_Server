@@ -11,6 +11,7 @@ import software.amazon.awssdk.core.checksums.RequestChecksumCalculation
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.S3Configuration
+import software.amazon.awssdk.services.s3.model.S3Exception
 import software.amazon.awssdk.http.SdkHttpMethod
 import software.amazon.awssdk.http.SdkHttpRequest
 import software.amazon.awssdk.http.auth.aws.signer.AwsV4HttpSigner
@@ -94,6 +95,103 @@ class R2ObjectStorage(
         }.request().getUri().toString()
     }
 
+    /** Signs a short-lived single-object PUT into the staging prefix without touching R2 over the network. */
+    fun signPut(
+        key: String,
+        contentLength: Long,
+        contentType: String = JPEG_CONTENT_TYPE,
+        sha256Base64: String? = null,
+        expiresIn: Duration = DEFAULT_PUT_EXPIRATION
+    ): PresignedPut {
+        ImageObjectKeys.requireStaging(key)
+        require(contentLength > 0) { "Content length must be positive" }
+        require(contentType == JPEG_CONTENT_TYPE) { "Staging PUT only supports image/jpeg" }
+        require(!expiresIn.isZero && !expiresIn.isNegative && expiresIn <= MAX_PUT_EXPIRATION) {
+            "Invalid presigned PUT expiration"
+        }
+        if (sha256Base64 != null) {
+            require(sha256Base64.isNotBlank()) { "SHA-256 checksum must not be blank" }
+        }
+
+        val now = clock.instant().truncatedTo(ChronoUnit.SECONDS)
+        val request = SdkHttpRequest.builder()
+            .uri(validEndpoint().resolve("/$bucket/$key"))
+            .method(SdkHttpMethod.PUT)
+            .putHeader("Content-Type", contentType)
+            .putHeader("Content-Length", contentLength.toString())
+            .apply {
+                sha256Base64?.let { putHeader("x-amz-checksum-sha256", it) }
+            }
+            .build()
+        val signedUrl = signer.sign {
+            it.identity(credentials().resolveCredentials())
+                .request(request)
+                .putProperty(AwsV4HttpSigner.SERVICE_SIGNING_NAME, "s3")
+                .putProperty(AwsV4HttpSigner.REGION_NAME, "auto")
+                .putProperty(AwsV4HttpSigner.DOUBLE_URL_ENCODE, false)
+                .putProperty(AwsV4HttpSigner.NORMALIZE_PATH, false)
+                .putProperty(AwsV4HttpSigner.PAYLOAD_SIGNING_ENABLED, false)
+                .putProperty(AwsV4HttpSigner.AUTH_LOCATION, AuthLocation.QUERY_STRING)
+                .putProperty(AwsV4HttpSigner.EXPIRATION_DURATION, expiresIn)
+                .putProperty(AwsV4HttpSigner.SIGNING_CLOCK, Clock.fixed(now, ZoneOffset.UTC))
+        }.request().getUri().toString()
+
+        val headers = linkedMapOf(
+            "Content-Type" to contentType,
+            "Content-Length" to contentLength.toString()
+        ).apply {
+            sha256Base64?.let { put("x-amz-checksum-sha256", it) }
+        }
+        return PresignedPut(
+            url = signedUrl,
+            headers = headers,
+            expiresAt = now.plus(expiresIn)
+        )
+    }
+
+    /** Returns null only when R2 confirms 404; provider/network errors propagate to the caller. */
+    fun headStaging(key: String): StagingObjectHead? {
+        ImageObjectKeys.requireStaging(key)
+        return try {
+            val response = clientDelegate.value.headObject { it.bucket(bucket).key(key) }
+            StagingObjectHead(
+                contentLength = response.contentLength(),
+                contentType = response.contentType()
+            )
+        } catch (ex: S3Exception) {
+            if (ex.statusCode() == 404) null else throw ex
+        }
+    }
+
+    /** Reads at most [maxBytes] + 1 bytes so oversized staged objects can be rejected without buffering unbounded streams. */
+    fun getStagingBytes(key: String, maxBytes: Int): ByteArray? {
+        ImageObjectKeys.requireStaging(key)
+        require(maxBytes > 0)
+        return try {
+            clientDelegate.value.getObject { it.bucket(bucket).key(key) }.use { stream ->
+                stream.readNBytes(maxBytes + 1)
+            }
+        } catch (ex: S3Exception) {
+            if (ex.statusCode() == 404) null else throw ex
+        }
+    }
+
+    fun deleteStaging(key: String?) {
+        if (key.isNullOrBlank()) return
+        try {
+            ImageObjectKeys.requireStaging(key)
+        } catch (_: Exception) {
+            logger.warn("Staging deletion rejected an invalid object key")
+            return
+        }
+        try {
+            clientDelegate.value.deleteObject { it.bucket(bucket).key(key) }
+        } catch (_: Exception) {
+            // Never log HTTP exceptions, signed URLs, credentials or provider response bodies.
+            logger.warn("Staging object deletion failed: objectKey={}", key)
+        }
+    }
+
     fun deleteImage(key: String?) {
         if (key.isNullOrBlank()) return
         val keys = try {
@@ -136,5 +234,8 @@ class R2ObjectStorage(
 
     private companion object {
         const val IMAGE_CACHE_CONTROL = "private, max-age=3600"
+        const val JPEG_CONTENT_TYPE = "image/jpeg"
+        val DEFAULT_PUT_EXPIRATION: Duration = Duration.ofMinutes(10)
+        val MAX_PUT_EXPIRATION: Duration = Duration.ofMinutes(30)
     }
 }
