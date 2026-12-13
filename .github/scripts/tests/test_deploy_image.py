@@ -11,7 +11,7 @@ import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-IMAGE = "ghcr.io/kusitms-34th-bunch/bunch_server:latest"
+IMAGE = "ghcr.io/team-bunch/bunch_server:latest"
 SCRIPT = ROOT / '.github/scripts/deploy_blue_green.sh'
 RUNTIME_FILES = (
     'deploy/blue-green/deploy.py',
@@ -253,7 +253,7 @@ elif name == 'docker':
             sys.exit(32)
         (config / 'config.json').write_text('fixture authenticated session')
     elif args[:1] == ['pull']:
-        expected_image = 'ghcr.io/kusitms-34th-bunch/bunch_server:' + os.environ['GITHUB_SHA']
+        expected_image = 'ghcr.io/team-bunch/bunch_server:' + os.environ['GITHUB_SHA']
         assert args == ['pull', expected_image], args
         assert (config / 'config.json').read_text() == 'fixture authenticated session'
         record('pull', config=str(config))

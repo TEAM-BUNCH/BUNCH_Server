@@ -149,15 +149,15 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/kusitms-34th-bunch/bunch_server:latest
-            ghcr.io/kusitms-34th-bunch/bunch_server:${{ github.sha }}
+            ghcr.io/team-bunch/bunch_server:latest
+            ghcr.io/team-bunch/bunch_server:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
       - name: Pull published image on server
         if: steps.publish.outcome == 'success'
         env:
-          APP_IMAGE: ghcr.io/kusitms-34th-bunch/bunch_server:${{ github.sha }}
+          APP_IMAGE: ghcr.io/team-bunch/bunch_server:${{ github.sha }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}

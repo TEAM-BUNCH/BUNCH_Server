@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-IMAGE = 'ghcr.io/kusitms-34th-bunch/bunch_server:latest'
+IMAGE = 'ghcr.io/team-bunch/bunch_server:latest'
 SLOTS = ('app', 'app_green')
 ASSETS = Path(__file__).resolve().parent
 DRAIN_SECONDS = 35  # Must exceed nginx worker_shutdown_timeout (30 seconds).

@@ -8,7 +8,7 @@
   경로는 `Cloudflare Tunnel → nginx:8080 → 활성 앱:8080`이다. 개발·운영은 각 Compose 프로젝트의 별도 Nginx를 사용한다.
 - 기존 서버 Compose·`.env`·프로젝트 이름·DB·Redis·볼륨·사전·도메인을 유지한다.
   이미지 선택은 실행 명령에만 적용하며 환경 파일에 기록하지 않는다.
-- 기본 이미지는 `ghcr.io/kusitms-34th-bunch/bunch_server:latest`다.
+- 기본 이미지는 `ghcr.io/team-bunch/bunch_server:latest`다.
   dev/main CI는 검증한 이미지를 latest와 전체 커밋 SHA 태그로 함께 게시한다.
   CI는 해당 실행의 GITHUB_SHA 이미지로 고정해 브랜치 간 latest 갱신 경합을 피한다. 수동 deploy는 기본 latest를 사용한다.
 - Docker HEALTHCHECK는 내부 관리 health를 15초마다 검사한다. 시작 유예 60초, timeout 5초,
