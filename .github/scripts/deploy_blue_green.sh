@@ -8,7 +8,7 @@ set -euo pipefail
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
 [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || exit 1
 [[ "$GITHUB_ACTOR" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*(\[bot\])?$ ]] || exit 1
-[[ "$APP_IMAGE" == "ghcr.io/kusitms-34th-bunch/bunch_server:$GITHUB_SHA" ]] || exit 1
+[[ "$APP_IMAGE" == "ghcr.io/team-bunch/bunch_server:$GITHUB_SHA" ]] || exit 1
 case "$GITHUB_REF_NAME" in
   dev) deploy_role=dev ;;
   main) deploy_role=prod ;;
