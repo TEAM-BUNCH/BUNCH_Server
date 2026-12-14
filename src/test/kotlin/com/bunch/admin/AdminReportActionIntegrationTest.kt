@@ -1,8 +1,5 @@
 package com.bunch.admin
 
-import com.bunch.admin.domain.AdminAccount
-import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.social.domain.BunchReportReason
 import com.bunch.bunch.domain.Visibility
 import com.bunch.social.api.dto.BunchReportRequest
@@ -11,10 +8,7 @@ import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.global.exception.ErrorCode
-import com.bunch.global.redis.AdminSessionRedisRepository
 import com.bunch.member.application.MemberWithdrawalService
-import com.bunch.global.security.AdminSessionCookie
-import com.bunch.global.security.AdminTokens
 import com.bunch.notification.application.NotificationService
 import com.bunch.report.infra.RemovedTargetReportSweeper
 import com.bunch.social.api.dto.CreateSocialCommentRequest
@@ -23,7 +17,6 @@ import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialContentReportService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -44,18 +37,12 @@ import java.util.UUID
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AdminReportActionIntegrationTest : BunchIntegrationSupport() {
+class AdminReportActionIntegrationTest : AdminIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
 
     @Autowired
     private lateinit var mapper: ObjectMapper
-
-    @Autowired
-    private lateinit var accounts: AdminAccountRepository
-
-    @Autowired
-    private lateinit var sessions: AdminSessionRedisRepository
 
     @Autowired
     private lateinit var contentReports: SocialContentReportService
@@ -78,14 +65,9 @@ class AdminReportActionIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var notifications: NotificationService
 
-    private var admin: AdminAccount? = null
-    private var token: String? = null
-
     @AfterEach
     fun removeAdmin() {
         jdbc.update("DELETE FROM moderation_actions")
-        token?.let { sessions.delete(AdminTokens.hash(it)) }
-        admin?.let(accounts::delete)
     }
 
     @Test
@@ -404,17 +386,5 @@ class AdminReportActionIntegrationTest : BunchIntegrationSupport() {
             .andReturn()
             .response
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
-    }
-
-    private fun adminCookie(): Cookie {
-        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
-        val account = accounts.saveAndFlush(
-            AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
-        )
-        val created = AdminTokens.generate()
-        sessions.create(AdminTokens.hash(created), account.id)
-        admin = account
-        token = created
-        return Cookie(AdminSessionCookie.NAME, created)
     }
 }

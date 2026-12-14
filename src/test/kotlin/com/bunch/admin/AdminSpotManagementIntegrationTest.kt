@@ -1,18 +1,11 @@
 package com.bunch.admin
 
-import com.bunch.admin.domain.AdminAccount
-import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.feed.domain.SpotPeriod
 import com.bunch.feed.application.AdvertisementService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.R2ObjectStorage
-import com.bunch.global.redis.AdminSessionRedisRepository
-import com.bunch.global.security.AdminSessionCookie
-import com.bunch.global.security.AdminTokens
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -37,13 +30,12 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
-import java.util.UUID
 import javax.imageio.ImageIO
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
+class AdminSpotManagementIntegrationTest : AdminIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
 
@@ -51,19 +43,11 @@ class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
     private lateinit var mapper: ObjectMapper
 
     @Autowired
-    private lateinit var accounts: AdminAccountRepository
-
-    @Autowired
-    private lateinit var sessions: AdminSessionRedisRepository
-
-    @Autowired
     private lateinit var advertisements: AdvertisementService
 
     @MockitoBean
     private lateinit var objects: R2ObjectStorage
 
-    private var admin: AdminAccount? = null
-    private var token: String? = null
     private val today: LocalDate get() = SpotPeriod.today(Instant.now())
 
     @BeforeEach
@@ -79,8 +63,6 @@ class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
         jdbc.update("DELETE FROM spot_drafts")
         jdbc.update("DELETE FROM feed_advertisements")
         jdbc.update("DELETE FROM image_assets WHERE object_key LIKE 'spots/%'")
-        token?.let { sessions.delete(AdminTokens.hash(it)) }
-        admin?.let(accounts::delete)
     }
 
     @Test
@@ -275,18 +257,6 @@ class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
     private fun data(result: ResultActions): JsonNode {
         val response = result.andExpect(status().isOk).andReturn().response
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
-    }
-
-    private fun adminCookie(): Cookie {
-        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
-        val account = accounts.saveAndFlush(
-            AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
-        )
-        val created = AdminTokens.generate()
-        sessions.create(AdminTokens.hash(created), account.id)
-        admin = account
-        token = created
-        return Cookie(AdminSessionCookie.NAME, created)
     }
 
     private data class Scene(
