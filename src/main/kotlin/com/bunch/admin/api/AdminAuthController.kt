@@ -4,7 +4,6 @@ import com.bunch.admin.api.support.AdminClientAddress
 import com.bunch.admin.api.support.AdminResponses
 import com.bunch.admin.api.support.AdminResponses.noStore
 import com.bunch.admin.api.dto.AdminLoginRequest
-import com.bunch.admin.api.dto.AdminLoginResponse
 import com.bunch.admin.api.dto.AdminProfileResponse
 import com.bunch.admin.application.AdminAuthService
 import com.bunch.global.common.ApiResponse
@@ -32,7 +31,7 @@ class AdminAuthController(
         @RequestBody
         body: AdminLoginRequest,
         request: HttpServletRequest
-    ): ResponseEntity<ApiResponse<AdminLoginResponse>> {
+    ): ResponseEntity<ApiResponse<AdminProfileResponse>> {
         val result = auth.login(body.username, body.password, AdminClientAddress.of(request))
         // The token goes to the browser as a cookie only: the body does not carry it.
         return noStore(result.response, sessionCookie.issue(result.token))

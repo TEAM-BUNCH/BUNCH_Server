@@ -111,7 +111,6 @@ admin:
   # The session cookie of BUNCH Admin. Secure needs https; a local http server can turn it off.
   cookie:
     secure: ${ADMIN_COOKIE_SECURE:true}
-    same-site: ${ADMIN_COOKIE_SAME_SITE:Strict}
   # The first account of BUNCH Admin, made at the start when both are set and the account is not there.
   # See docs/specs/admin-auth.md for how to make the BCrypt hash.
   bootstrap:

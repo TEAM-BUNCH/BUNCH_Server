@@ -2,7 +2,6 @@ package com.bunch.admin.application
 
 import com.bunch.admin.infra.AdminLoginRateLimiter
 import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.admin.api.dto.AdminLoginResponse
 import com.bunch.admin.api.dto.AdminProfileResponse
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
@@ -47,7 +46,7 @@ class AdminAuthService(
             sessions.create(AdminTokens.hash(token), account.id)
             rateLimiter.reset(name, address)
         }
-        return AdminLoginResult(token, AdminLoginResponse(account.username, profileImageUrl = null))
+        return AdminLoginResult(token, AdminProfileResponse(account.username, profileImageUrl = null))
     }
 
     fun logout(tokenHash: String) = redisCall {

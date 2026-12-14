@@ -12,9 +12,7 @@ import org.springframework.stereotype.Component
 @Component
 class AdminSessionCookie(
     @Value("\${admin.cookie.secure:true}")
-    private val secure: Boolean,
-    @Value("\${admin.cookie.same-site:Strict}")
-    private val sameSite: String
+    private val secure: Boolean
 ) {
     /** The `Set-Cookie` value that stores the token. */
     fun issue(token: String): String = build(token, maxAgeSeconds = null)
@@ -36,7 +34,7 @@ class AdminSessionCookie(
         val cookie = ResponseCookie.from(NAME, value)
             .httpOnly(true)
             .secure(secure)
-            .sameSite(sameSite)
+            .sameSite(SAME_SITE)
             .path("/")
         maxAgeSeconds?.let { cookie.maxAge(it) }
         return cookie.build().toString()
@@ -44,5 +42,8 @@ class AdminSessionCookie(
 
     companion object {
         const val NAME = "bunch_admin_session"
+
+        // The admin site calls the API from the same site only, so the cookie never has to travel across sites.
+        private const val SAME_SITE = "Strict"
     }
 }
