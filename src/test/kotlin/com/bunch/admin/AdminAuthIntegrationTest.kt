@@ -5,7 +5,6 @@ import com.bunch.admin.domain.AdminAccountRepository
 import com.bunch.admin.infra.AdminAccountBootstrap
 import com.bunch.global.config.AdminSecurityConfig
 import com.bunch.global.exception.ErrorCode
-import com.bunch.global.redis.AdminSessionRedisRepository
 import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.bunch.global.security.TokenProvider

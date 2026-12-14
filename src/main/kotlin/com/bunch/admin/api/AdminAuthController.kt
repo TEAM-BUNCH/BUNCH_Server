@@ -1,7 +1,6 @@
 package com.bunch.admin.api
 
 import com.bunch.admin.api.support.AdminClientAddress
-import com.bunch.admin.api.support.AdminResponses
 import com.bunch.admin.api.support.AdminResponses.noStore
 import com.bunch.admin.api.dto.AdminLoginRequest
 import com.bunch.admin.api.dto.AdminProfileResponse
