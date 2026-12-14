@@ -53,7 +53,7 @@
 | 이름 | `bunch_admin_session` |
 | 속성 | `HttpOnly; Secure; SameSite=Strict; Path=/`. `Domain`은 없어 API 호스트에만 저장된다. |
 | 수명 | `Max-Age`·`Expires`가 없는 세션 쿠키. 만료는 위 「세션」의 서버 기준(1시간 무요청)이다. |
-| 설정 | `ADMIN_COOKIE_SECURE`(기본 `true`, 로컬 HTTP에서만 `false`), `ADMIN_COOKIE_SAME_SITE`(기본 `Strict`) |
+| 설정 | `ADMIN_COOKIE_SECURE`(기본 `true`, 로컬 HTTP에서만 `false`). `SameSite`는 `Strict`로 고정이며 설정으로 바꾸지 않는다. |
 
 - 로그인에 성공하면 응답 `Set-Cookie`로 쿠키를 내려준다. 본문 `data`에는 토큰이 없다.
 - 로그아웃은 같은 이름·속성에 `Max-Age=0`인 `Set-Cookie`를 내려 브라우저가 쿠키를 지우게 한다.
