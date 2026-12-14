@@ -209,6 +209,8 @@ def main():
                 "DISCORD_WEBHOOK_URL=" + webhook, "GF_USERS_ALLOW_SIGN_UP=false",
                 "GF_AUTH_ANONYMOUS_ENABLED=false", "GF_ANALYTICS_REPORTING_ENABLED=false",
                 "GF_ANALYTICS_CHECK_FOR_UPDATES=false", "GF_UNIFIED_ALERTING_MIN_INTERVAL=10s",
+                "GRAFANA_DB_NAME=bunch", "GRAFANA_DB_USER=grafana_reader",
+                "GRAFANA_DB_PASSWORD=" + uuid.uuid4().hex,
             ])
 
             def grafana(path):
@@ -287,10 +289,15 @@ def main():
                 require(any(route["receiver"] == name
                             and ["monitoring_kind", "=", kind] in route.get("object_matchers", [])
                             for route in policy["routes"]), "Missing policy route: " + kind)
-            for uid in ("loki", "prometheus"):
+            for uid in ("loki", "prometheus", "postgres"):
                 require(grafana("/api/datasources/uid/" + uid)["uid"] == uid, "Datasource UID differs")
-            require(grafana("/api/dashboards/uid/bunch")["dashboard"]["uid"] == "bunch", "Dashboard missing")
-            print("PASS loaded production rules, contacts, policies, datasources and dashboard", flush=True)
+            postgres_ds = grafana("/api/datasources/uid/postgres")
+            require(postgres_ds["readOnly"] is True, "Postgres datasource must be read-only provisioned")
+            require(postgres_ds.get("jsonData", {}).get("database") == "bunch", "Postgres database differs")
+            for uid in ("bunch", "bunch-product"):
+                require(grafana("/api/dashboards/uid/" + uid)["dashboard"]["uid"] == uid,
+                        "Dashboard missing: " + uid)
+            print("PASS loaded production rules, contacts, policies, datasources and dashboards", flush=True)
 
             wait_for("initial normal evaluations", lambda: all(status(uid)["state"] == "inactive" for uid in rules))
             observe_normal(24)

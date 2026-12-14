@@ -1,0 +1,1318 @@
+{
+  "uid": "bunch-product",
+  "title": "BUNCH Product",
+  "description": "BUNCH 기획 핵심 KPI · DAU/WAU/MAU · 온보딩/초대/번들 전환율 및 일별 추이",
+  "tags": ["bunch", "product", "kpi"],
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "5m",
+  "timezone": "Asia/Seoul",
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 100,
+      "title": "⚡ 활성 사용자 (DAU · WAU · MAU)",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 101,
+      "title": "DAU (최근 24시간)",
+      "description": "최근 24시간 내 사진 업로드·번들 코멘트/사진 추가·번들 생성/발행·피드 댓글 활동을 한 고유 사용자 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH activity AS (\n  SELECT member_id FROM photo_uploaders WHERE uploaded_at >= NOW() - INTERVAL '1 day'\n  UNION\n  SELECT member_id FROM bundle_comments WHERE length(btrim(content)) > 0 AND updated_at >= NOW() - INTERVAL '1 day'\n  UNION\n  SELECT author_member_id AS member_id FROM social_comments WHERE deleted_at IS NULL AND created_at >= NOW() - INTERVAL '1 day'\n  UNION\n  SELECT created_by AS member_id FROM bundles WHERE created_at >= NOW() - INTERVAL '1 day'\n  UNION\n  SELECT published_by AS member_id FROM bundles WHERE status = 'PUBLISHED' AND published_by IS NOT NULL AND published_at >= NOW() - INTERVAL '1 day'\n  UNION\n  SELECT added_by AS member_id FROM bundle_photos WHERE added_at >= NOW() - INTERVAL '1 day'\n)\nSELECT COUNT(DISTINCT member_id) AS value\nFROM activity;"
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "title": "WAU (최근 7일)",
+      "description": "최근 7일 내 사진 업로드·번들 코멘트/사진 추가·번들 생성/발행·피드 댓글 활동을 한 고유 사용자 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH activity AS (\n  SELECT member_id FROM photo_uploaders WHERE uploaded_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT member_id FROM bundle_comments WHERE length(btrim(content)) > 0 AND updated_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT author_member_id AS member_id FROM social_comments WHERE deleted_at IS NULL AND created_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT created_by AS member_id FROM bundles WHERE created_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT published_by AS member_id FROM bundles WHERE status = 'PUBLISHED' AND published_by IS NOT NULL AND published_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT added_by AS member_id FROM bundle_photos WHERE added_at >= NOW() - INTERVAL '7 days'\n)\nSELECT COUNT(DISTINCT member_id) AS value\nFROM activity;"
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "title": "MAU (최근 30일)",
+      "description": "최근 30일 내 사진 업로드·번들 코멘트/사진 추가·번들 생성/발행·피드 댓글 활동을 한 고유 사용자 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH activity AS (\n  SELECT member_id FROM photo_uploaders WHERE uploaded_at >= NOW() - INTERVAL '30 days'\n  UNION\n  SELECT member_id FROM bundle_comments WHERE length(btrim(content)) > 0 AND updated_at >= NOW() - INTERVAL '30 days'\n  UNION\n  SELECT author_member_id AS member_id FROM social_comments WHERE deleted_at IS NULL AND created_at >= NOW() - INTERVAL '30 days'\n  UNION\n  SELECT created_by AS member_id FROM bundles WHERE created_at >= NOW() - INTERVAL '30 days'\n  UNION\n  SELECT published_by AS member_id FROM bundles WHERE status = 'PUBLISHED' AND published_by IS NOT NULL AND published_at >= NOW() - INTERVAL '30 days'\n  UNION\n  SELECT added_by AS member_id FROM bundle_photos WHERE added_at >= NOW() - INTERVAL '30 days'\n)\nSELECT COUNT(DISTINCT member_id) AS value\nFROM activity;"
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "title": "Stickiness (DAU / MAU)",
+      "description": "최근 30일 활성 사용자(MAU) 대비 최근 24시간 활성 사용자(DAU) 비율",
+      "type": "gauge",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "blue", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH activity AS (\n  SELECT member_id, uploaded_at AS active_at FROM photo_uploaders WHERE uploaded_at >= NOW() - INTERVAL '30 days'\n  UNION ALL\n  SELECT member_id, updated_at AS active_at FROM bundle_comments WHERE length(btrim(content)) > 0 AND updated_at >= NOW() - INTERVAL '30 days'\n  UNION ALL\n  SELECT author_member_id AS member_id, created_at AS active_at FROM social_comments WHERE deleted_at IS NULL AND created_at >= NOW() - INTERVAL '30 days'\n  UNION ALL\n  SELECT created_by AS member_id, created_at AS active_at FROM bundles WHERE created_at >= NOW() - INTERVAL '30 days'\n  UNION ALL\n  SELECT published_by AS member_id, published_at AS active_at FROM bundles WHERE status = 'PUBLISHED' AND published_by IS NOT NULL AND published_at >= NOW() - INTERVAL '30 days'\n  UNION ALL\n  SELECT added_by AS member_id, added_at AS active_at FROM bundle_photos WHERE added_at >= NOW() - INTERVAL '30 days'\n)\nSELECT\n  COALESCE(\n    COUNT(DISTINCT member_id) FILTER (WHERE active_at >= NOW() - INTERVAL '1 day')::double precision\n      / NULLIF(COUNT(DISTINCT member_id), 0),\n    0\n  ) AS value\nFROM activity;"
+        }
+      ]
+    },
+    {
+      "id": 200,
+      "title": "📦 번들 생성 · 발행 · 재발행 리텐션",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 201,
+      "title": "번들 생성 수",
+      "description": "생성된 전체 번들 수(DRAFT + PUBLISHED)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value\nFROM bundles;"
+        }
+      ]
+    },
+    {
+      "id": 202,
+      "title": "번들 발행 수",
+      "description": "발행 완료된 번들 수(status = PUBLISHED)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value\nFROM bundles\nWHERE status = 'PUBLISHED';"
+        }
+      ]
+    },
+    {
+      "id": 203,
+      "title": "번들 생성 → 발행 전환율",
+      "description": "생성된 전체 번들 중 발행 완료(PUBLISHED)된 비율",
+      "type": "gauge",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "blue", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT\n  COALESCE(\n    COUNT(*) FILTER (WHERE status = 'PUBLISHED')::double precision\n      / NULLIF(COUNT(*), 0),\n    0\n  ) AS value\nFROM bundles;"
+        }
+      ]
+    },
+    {
+      "id": 204,
+      "title": "첫 번들 발행 번치 수",
+      "description": "발행 완료된 번들을 1개 이상 보유한 고유 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(DISTINCT bunch_id) AS value\nFROM bundles\nWHERE status = 'PUBLISHED';"
+        }
+      ]
+    },
+    {
+      "id": 205,
+      "title": "두 번째 번들 발행 번치 수",
+      "description": "첫 번들 발행 이후 추가 번들을 발행해 누적 2개 이상 발행한 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH published_per_bunch AS (\n  SELECT bunch_id, COUNT(*) AS published_count\n  FROM bundles\n  WHERE status = 'PUBLISHED'\n  GROUP BY bunch_id\n)\nSELECT COUNT(*) FILTER (WHERE published_count >= 2) AS value\nFROM published_per_bunch;"
+        }
+      ]
+    },
+    {
+      "id": 206,
+      "title": "두 번째 번들 발행 비율",
+      "description": "첫 번들을 발행한 전체 번치 중 2개 이상 발행한 번치 비율",
+      "type": "gauge",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "blue", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH published_per_bunch AS (\n  SELECT bunch_id, COUNT(*) AS published_count\n  FROM bundles\n  WHERE status = 'PUBLISHED'\n  GROUP BY bunch_id\n)\nSELECT\n  COALESCE(\n    COUNT(*) FILTER (WHERE published_count >= 2)::double precision\n      / NULLIF(COUNT(*), 0),\n    0\n  ) AS value\nFROM published_per_bunch;"
+        }
+      ]
+    },
+    {
+      "id": 300,
+      "title": "👥 유저 · 온보딩 퍼널",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 1,
+      "title": "누적 소셜 로그인 유저 수",
+      "description": "소셜 로그인으로 생성된 전체 회원 수(미완료·탈퇴 포함)",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value\nFROM members;"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "가입 완료 활성 유저 수",
+      "description": "회원가입을 완료하고 현재 활성 상태인 회원 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "light-blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value\nFROM members\nWHERE signup_status = 'COMPLETED'\n  AND account_status = 'ACTIVE';"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "소셜 로그인 → 가입 완료 전환율",
+      "description": "전체 소셜 로그인 회원 중 회원가입을 완료한 비율",
+      "type": "gauge",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 11,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "blue", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT\n  COALESCE(\n    COUNT(*) FILTER (WHERE signup_status = 'COMPLETED')::double precision\n      / NULLIF(COUNT(*), 0),\n    0\n  ) AS value\nFROM members;"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "가입 완료 → 번치 소속 전환율",
+      "description": "가입 완료 활성 회원 중 활성 번치 멤버십을 1개 이상 보유한 비율",
+      "type": "gauge",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 11,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "blue", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT\n  COALESCE(\n    COUNT(DISTINCT bm.member_id)::double precision\n      / NULLIF(COUNT(DISTINCT m.id), 0),\n    0\n  ) AS value\nFROM members m\nLEFT JOIN bunch_memberships bm\n  ON bm.member_id = m.id\n AND bm.status = 'ACTIVE'\nWHERE m.signup_status = 'COMPLETED'\n  AND m.account_status = 'ACTIVE';"
+        }
+      ]
+    },
+    {
+      "id": 400,
+      "title": "🏡 번치 · 초대 바이럴 · 분포",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 5,
+      "title": "전체 번치 수",
+      "description": "현재 존재하는 전체 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value\nFROM bunches;"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "최근 7일 활동 중인 번치 수",
+      "description": "최근 7일 내 사진 업로드, 번들 생성/발행 또는 멤버 활동 기록이 있는 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 16,
+        "w": 5,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(*) AS value\nFROM (\n  SELECT bunch_id FROM photos\n  WHERE created_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT bunch_id FROM bundles\n  WHERE created_at >= NOW() - INTERVAL '7 days'\n     OR published_at >= NOW() - INTERVAL '7 days'\n  UNION\n  SELECT bunch_id FROM bunch_memberships\n  WHERE status = 'ACTIVE'\n    AND last_activity_at >= NOW() - INTERVAL '7 days'\n) active_bunches;"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "초대한 번치 수",
+      "description": "초대 링크/코드를 1회 이상 발급한 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 16,
+        "w": 5,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "light-green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(DISTINCT bunch_id) AS value\nFROM bunch_invitations;"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "초대 참여 번치 수",
+      "description": "생성자 외 멤버가 1명 이상 참여한 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 14,
+        "y": 16,
+        "w": 5,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COUNT(DISTINCT bm.bunch_id) AS value\nFROM bunch_memberships bm\nJOIN bunches b ON b.id = bm.bunch_id\nWHERE bm.member_id <> b.created_by;"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "초대 → 참여 전환율",
+      "description": "초대를 발급한 번치 중 생성자 외 멤버 참여가 일어난 비율",
+      "type": "gauge",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 19,
+        "y": 16,
+        "w": 5,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "min": 0,
+          "max": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "orange", "value": null },
+              { "color": "blue", "value": 0.25 },
+              { "color": "green", "value": 0.5 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH invited AS (\n  SELECT DISTINCT bunch_id FROM bunch_invitations\n),\njoined AS (\n  SELECT DISTINCT bm.bunch_id\n  FROM bunch_memberships bm\n  JOIN bunches b ON b.id = bm.bunch_id\n  WHERE bm.member_id <> b.created_by\n)\nSELECT\n  COALESCE(\n    COUNT(j.bunch_id)::double precision / NULLIF(COUNT(i.bunch_id), 0),\n    0\n  ) AS value\nFROM invited i\nLEFT JOIN joined j ON j.bunch_id = i.bunch_id;"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "소셜 로그인 프로바이더별 유저 수",
+      "description": "탈퇴 회원을 제외한 프로바이더별 소셜 연동 회원 수",
+      "type": "piechart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "KAKAO" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#FEE500" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "APPLE" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#B8C4D4" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "GOOGLE" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "displayLabels": ["percent"],
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": true
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "values": ["value", "percent"]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT\n  ei.provider AS provider,\n  COUNT(DISTINCT ei.member_id) AS users\nFROM external_identity ei\nJOIN members m ON m.id = ei.member_id\nWHERE m.account_status <> 'WITHDRAWN'\nGROUP BY ei.provider\nORDER BY users DESC;"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "번치 활성 멤버 수 분포",
+      "description": "현재 활성 멤버 수 구간별 번치 분포",
+      "type": "barchart",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-green"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "gradientMode": "scheme",
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "auto",
+        "showValue": "always",
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH member_counts AS (\n  SELECT\n    b.id AS bunch_id,\n    COUNT(bm.id) FILTER (WHERE bm.status = 'ACTIVE') AS active_members\n  FROM bunches b\n  LEFT JOIN bunch_memberships bm ON bm.bunch_id = b.id\n  GROUP BY b.id\n),\nbuckets AS (\n  SELECT\n    CASE\n      WHEN active_members <= 1 THEN '1인'\n      WHEN active_members = 2 THEN '2인'\n      WHEN active_members BETWEEN 3 AND 5 THEN '3~5인'\n      ELSE '6인+'\n    END AS bucket,\n    CASE\n      WHEN active_members <= 1 THEN 1\n      WHEN active_members = 2 THEN 2\n      WHEN active_members BETWEEN 3 AND 5 THEN 3\n      ELSE 4\n    END AS sort_order\n  FROM member_counts\n)\nSELECT bucket, COUNT(*) AS bunches\nFROM buckets\nGROUP BY bucket, sort_order\nORDER BY sort_order;"
+        }
+      ]
+    },
+    {
+      "id": 500,
+      "title": "📈 일별 추이",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "title": "일별 활성 사용자 (DAU) 추이",
+      "description": "사진 업로드·번들 코멘트/사진 추가·번들 생성/발행·피드 댓글 활동을 한 일별 고유 사용자 수(Asia/Seoul 기준)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": ["mean", "max", "min", "lastNotNull"]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "WITH activity AS (\n  SELECT member_id, uploaded_at AS active_at FROM photo_uploaders WHERE $__timeFilter(uploaded_at)\n  UNION ALL\n  SELECT member_id, updated_at AS active_at FROM bundle_comments WHERE length(btrim(content)) > 0 AND $__timeFilter(updated_at)\n  UNION ALL\n  SELECT author_member_id AS member_id, created_at AS active_at FROM social_comments WHERE deleted_at IS NULL AND $__timeFilter(created_at)\n  UNION ALL\n  SELECT created_by AS member_id, created_at AS active_at FROM bundles WHERE $__timeFilter(created_at)\n  UNION ALL\n  SELECT published_by AS member_id, published_at AS active_at FROM bundles WHERE status = 'PUBLISHED' AND published_by IS NOT NULL AND published_at IS NOT NULL AND $__timeFilter(published_at)\n  UNION ALL\n  SELECT added_by AS member_id, added_at AS active_at FROM bundle_photos WHERE $__timeFilter(added_at)\n)\nSELECT\n  date_trunc('day', active_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(DISTINCT member_id) AS \"DAU\"\nFROM activity\nGROUP BY 1\nORDER BY 1;"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "일별 가입 완료 · 번치 생성 · 초대 참여 추이",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": ["sum", "mean", "max", "lastNotNull"]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT\n  date_trunc('day', completed_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"신규 가입 완료\"\nFROM members\nWHERE completed_at IS NOT NULL\n  AND $__timeFilter(completed_at)\nGROUP BY 1\nORDER BY 1;"
+        },
+        {
+          "refId": "B",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT\n  date_trunc('day', created_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"번치 생성\"\nFROM bunches\nWHERE $__timeFilter(created_at)\nGROUP BY 1\nORDER BY 1;"
+        },
+        {
+          "refId": "C",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT\n  date_trunc('day', bm.joined_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"초대 참여 멤버\"\nFROM bunch_memberships bm\nJOIN bunches b ON b.id = bm.bunch_id\nWHERE bm.member_id <> b.created_by\n  AND $__timeFilter(bm.joined_at)\nGROUP BY 1\nORDER BY 1;"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "일별 사진 업로드 · 번들 생성 · 번들 발행 추이",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": ["sum", "mean", "max", "lastNotNull"]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT\n  date_trunc('day', created_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"사진 업로드\"\nFROM photos\nWHERE processing_status = 'READY'\n  AND $__timeFilter(created_at)\nGROUP BY 1\nORDER BY 1;"
+        },
+        {
+          "refId": "B",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT\n  date_trunc('day', created_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"번들 생성\"\nFROM bundles\nWHERE $__timeFilter(created_at)\nGROUP BY 1\nORDER BY 1;"
+        },
+        {
+          "refId": "C",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT\n  date_trunc('day', published_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"번들 발행\"\nFROM bundles\nWHERE status = 'PUBLISHED'\n  AND hidden_at IS NULL\n  AND published_at IS NOT NULL\n  AND $__timeFilter(published_at)\nGROUP BY 1\nORDER BY 1;"
+        }
+      ]
+    }
+  ]
+}
