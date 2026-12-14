@@ -23,7 +23,7 @@
 | `GET /api/v1/admin/me` | 없음 | `username`, `profileImageUrl` |
 
 - `profileImageUrl`은 등록 기능이 명세에 없어 항상 `null`이다.
-- 세 응답 모두 `Cache-Control: no-store`다. 로그인 응답은 세션 쿠키를 내려주고, 로그아웃 응답은 쿠키를 지운다.
+- 세 응답 모두 `Cache-Control: no-store`다.
 - `username`은 앞뒤 공백을 지우고 비교하며 대소문자를 구분한다. `password`는 그대로 비교한다.
 
 | 조건 | HTTP / 오류 |
@@ -55,7 +55,7 @@
 | 수명 | `Max-Age`·`Expires`가 없는 세션 쿠키. 만료는 위 「세션」의 서버 기준(1시간 무요청)이다. |
 | 설정 | `ADMIN_COOKIE_SECURE`(기본 `true`, 로컬 HTTP에서만 `false`). `SameSite`는 `Strict`로 고정이며 설정으로 바꾸지 않는다. |
 
-- 로그인에 성공하면 응답 `Set-Cookie`로 쿠키를 내려준다. 본문 `data`에는 토큰이 없다.
+- 로그인에 성공하면 응답 `Set-Cookie`로 쿠키를 내려준다.
 - 로그아웃은 같은 이름·속성에 `Max-Age=0`인 `Set-Cookie`를 내려 브라우저가 쿠키를 지우게 한다.
 - 쿠키가 있지만 세션이 없으면(만료·로그아웃·삭제된 계정) 401과 함께 같은 만료 쿠키를 내려 브라우저가 쿠키를 지우게 한다.
 - `Authorization: Bearer` 헤더는 읽지 않는다. 브라우저는 요청에 `credentials: 'include'`를 붙여 쿠키를 보낸다.
