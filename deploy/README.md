@@ -34,38 +34,38 @@ deploy/
 
 1. **Tailscale 태그 및 ACL 설정**
    Tailscale Admin Console → **Access controls**에서 아래 태그 소유자와 최소 권한 ACL을 구성한다.
-   - `tag:ci-dev` → `tag:dev-app:22`만 허용 (홈서버 개발 배포 전용)
-   - `tag:ci-prod` → `tag:prod-app:22`만 허용 (운영 앱 배포 전용)
-   - 운영자(`autogroup:admin`) → 운영/개발/DB 서버 SSH(`22`) 및 DB 관리(`5432`) 허용
+   - `tag:bunch-ci-dev` → `tag:bunch-dev-app:22`만 허용 (홈서버 개발 배포 전용)
+   - `tag:bunch-ci-prod` → `tag:bunch-prod-app:22`만 허용 (운영 앱 배포 전용)
+   - 운영자(`autogroup:admin`) → 운영/개발/DB 서버 SSH(`22`) 허용 (DB 관리는 SSH 포트포워딩 사용)
 
    ```jsonc
    {
      "tagOwners": {
-       "tag:ci-dev": ["autogroup:admin"],
-       "tag:ci-prod": ["autogroup:admin"],
-       "tag:dev-app": ["autogroup:admin"],
-       "tag:prod-app": ["autogroup:admin"],
-       "tag:prod-db": ["autogroup:admin"]
+       "tag:bunch-ci-dev": ["autogroup:admin"],
+       "tag:bunch-ci-prod": ["autogroup:admin"],
+       "tag:bunch-dev-app": ["autogroup:admin"],
+       "tag:bunch-prod-app": ["autogroup:admin"],
+       "tag:bunch-prod-db": ["autogroup:admin"]
      },
      "acls": [
-       { "action": "accept", "src": ["autogroup:admin"], "dst": ["tag:dev-app:22", "tag:prod-app:22", "tag:prod-db:22,5432"] },
-       { "action": "accept", "src": ["tag:ci-dev"], "dst": ["tag:dev-app:22"] },
-       { "action": "accept", "src": ["tag:ci-prod"], "dst": ["tag:prod-app:22"] }
+       { "action": "accept", "src": ["autogroup:admin"], "dst": ["tag:bunch-dev-app:22", "tag:bunch-prod-app:22", "tag:bunch-prod-db:22"] },
+       { "action": "accept", "src": ["tag:bunch-ci-dev"], "dst": ["tag:bunch-dev-app:22"] },
+       { "action": "accept", "src": ["tag:bunch-ci-prod"], "dst": ["tag:bunch-prod-app:22"] }
      ]
    }
    ```
 
 2. **각 호스트 Tailscale 연결**
-   - 운영 앱 서버: `sudo tailscale up --advertise-tags=tag:prod-app`
-   - 운영 DB 서버: `sudo tailscale up --advertise-tags=tag:prod-db`
-   - N100 개발 서버: `sudo tailscale up --advertise-tags=tag:dev-app`
+   - 운영 앱 서버: `sudo tailscale up --advertise-tags=tag:bunch-prod-app`
+   - 운영 DB 서버: `sudo tailscale up --advertise-tags=tag:bunch-prod-db`
+   - N100 개발 서버: `sudo tailscale up --advertise-tags=tag:bunch-dev-app`
    - 각 노드의 `100.x.y.z` Tailscale IP를 기록하고, 필요하면 Key expiry를 비활성화한다.
 
 3. **Tailscale OAuth Client 생성**
    Tailscale Admin Console → **Settings → OAuth clients**에서 환경별로(또는 두 태그를 분리 지정해)
    **Auth Keys (`write`)** 권한만 부여한 OAuth Client를 발급한다.
-   - `dev`용 OAuth Client에는 `tag:ci-dev`만 허용한다.
-   - `prod`용 OAuth Client에는 `tag:ci-prod`만 허용한다.
+   - `dev`용 OAuth Client에는 `tag:bunch-ci-dev`만 허용한다.
+   - `prod`용 OAuth Client에는 `tag:bunch-ci-prod`만 허용한다.
 
 4. **서버 `sshd` · 방화벽 하드닝 (비밀번호 로그인 차단)**
    대상 서버(`prod-app`, `prod-db`, `dev-app`)에 SSH 키 접속을 먼저 확인한 뒤 아래를 적용한다.
@@ -111,8 +111,8 @@ deploy/
 
    | 구분 | 이름 | `dev` (홈서버) | `prod` (가비아 운영 앱 서버) |
    | --- | --- | --- | --- |
-   | Secret | `TS_OAUTH_CLIENT_ID` | `tag:ci-dev` OAuth Client ID | `tag:ci-prod` OAuth Client ID |
-   | Secret | `TS_OAUTH_SECRET` | `tag:ci-dev` OAuth Secret | `tag:ci-prod` OAuth Secret |
+   | Secret | `TS_OAUTH_CLIENT_ID` | `tag:bunch-ci-dev` OAuth Client ID | `tag:bunch-ci-prod` OAuth Client ID |
+   | Secret | `TS_OAUTH_SECRET` | `tag:bunch-ci-dev` OAuth Secret | `tag:bunch-ci-prod` OAuth Secret |
    | Secret | `SSH_HOST` | N100 서버 Tailscale IP (`100.x.y.z`) | 운영 앱 서버 Tailscale IP (`100.x.y.z`) |
    | Secret | `SSH_USER` | 홈서버 SSH 계정(예: `bunch`) | 운영 서버 SSH 계정(예: `bunch`) |
    | Secret | `SSH_PRIVATE_KEY` | `/tmp/bunch_ci_dev` 전체 내용 | `/tmp/bunch_ci_prod` 전체 내용 |
@@ -183,7 +183,7 @@ deploy/
 
 ## (D) N100 Ubuntu 홈서버 개발 환경(`~/dev`) 이전 절차
 
-1. **호스트 준비**: Ubuntu `linux/amd64`에 Docker Engine + Compose v2, Tailscale(`tag:dev-app`), `sshd` 하드닝 적용.
+1. **호스트 준비**: Ubuntu `linux/amd64`에 Docker Engine + Compose v2, Tailscale(`tag:bunch-dev-app`), `sshd` 하드닝 적용.
 2. **디렉터리 구성**: `~/dev`에 `deploy/dev/compose.yaml` → `compose.yaml`, `deploy/dev/.env.example` → `.env`, `deploy/profanity/` 준비.
    - `~/dev/.env`에는 `SPRING_PROFILES_ACTIVE=dev`, `JAVA_TOOL_OPTIONS='-Xms256m -Xmx512m'`, 개발용 R2(`bunch-dev`)·OAuth·`dev.bunch.kr` Tunnel 토큰을 입력한다.
    - Cloudflare Tunnel(`dev.bunch.kr`)을 사용하므로 공유기 포트포워딩·DDNS 설정은 필요 없다.
@@ -212,7 +212,7 @@ deploy/
    - `DB_URL=jdbc:postgresql://<RDS_ENDPOINT>:5432/bunch?sslmode=require`
    - `REDIS_HOST=<ELASTICACHE_ENDPOINT>`, `REDIS_PORT=6379`, `REDIS_PASSWORD=<AUTH_TOKEN>`,
      `REDIS_SSL_ENABLED=true` (ElastiCache 전송 중 암호화 활성화 시)
-   - EC2에 Tailscale(`tag:prod-app`) 연결 후 GitHub `prod` Environment의 `SSH_HOST` · `SSH_KNOWN_HOSTS` · `SSH_PRIVATE_KEY` 갱신.
+   - EC2에 Tailscale(`tag:bunch-prod-app`) 연결 후 GitHub `prod` Environment의 `SSH_HOST` · `SSH_KNOWN_HOSTS` · `SSH_PRIVATE_KEY` 갱신.
 
 ---
 

@@ -121,7 +121,7 @@ class LatestImageTest(unittest.TestCase):
         ts_step = workflow_step('uses: tailscale/github-action@v4')
         self.assertIn('oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}', ts_step)
         self.assertIn('oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}', ts_step)
-        self.assertIn("tags: ${{ github.ref == 'refs/heads/main' && 'tag:ci-prod' || 'tag:ci-dev' }}", ts_step)
+        self.assertIn("tags: ${{ github.ref == 'refs/heads/main' && 'tag:bunch-ci-prod' || 'tag:bunch-ci-dev' }}", ts_step)
         self.assertIn('ping: ${{ secrets.SSH_HOST }}', ts_step)
 
         deploy_step = workflow_step('bash .github/scripts/deploy_blue_green.sh')

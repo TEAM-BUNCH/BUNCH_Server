@@ -184,7 +184,7 @@ jobs:
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: ${{ github.ref == 'refs/heads/main' && 'tag:ci-prod' || 'tag:ci-dev' }}
+          tags: ${{ github.ref == 'refs/heads/main' && 'tag:bunch-ci-prod' || 'tag:bunch-ci-dev' }}
           ping: ${{ secrets.SSH_HOST }}
       - name: Deploy published image over Tailscale SSH
         env:

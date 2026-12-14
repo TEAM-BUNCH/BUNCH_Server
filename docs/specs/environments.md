@@ -36,7 +36,7 @@
 
 - GitHub Actions는 `dev`/`main` push에서 검증한 이미지를 GHCR에 `latest`와 전체 커밋 SHA 태그로
   게시한다. `deploy` 잡은 GitHub Environments(`dev`/`prod`)로 분리되어 Tailscale ephemeral
-  node(`tag:ci-dev`/`tag:ci-prod`)에 연결한 뒤 전용 `ed25519` SSH 키와 `known_hosts` 고정으로
+  node(`tag:bunch-ci-dev`/`tag:bunch-ci-prod`)에 연결한 뒤 전용 `ed25519` SSH 키와 `known_hosts` 고정으로
   각 서버의 `~/dev`·`~/prod`를 해당 커밋 SHA 이미지로 블루그린 전환한다.
 - AWS 이전 시 운영 앱 서버는 EC2 `~/prod`로 옮기고 `.env`의 `DB_URL`(RDS + `sslmode=require`),
   `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_SSL_ENABLED` 및 `prod` Environment의

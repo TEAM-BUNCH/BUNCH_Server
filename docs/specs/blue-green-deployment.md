@@ -25,7 +25,7 @@
   (`deploy/compose.yaml`, `deploy/db/`, `deploy/dev/`)은 CI에서 `deploy/validate_compose.sh`로 검증한다.
   배포 코드·테스트만 바뀌면 검증만 수행하며 다음 앱 릴리스에서 실행 파일을 전송한다.
   문서만 바뀌면 게시·배포하지 않는다. 로컬 HTTP stub 검증과 별도로 두 브랜치 모두 해당 서버 앱을 실제 전환한다.
-- `deploy` 잡은 `tailscale/github-action@v4`로 환경별 ACL 태그(`tag:ci-dev` / `tag:ci-prod`)의
+- `deploy` 잡은 `tailscale/github-action@v4`로 환경별 ACL 태그(`tag:bunch-ci-dev` / `tag:bunch-ci-prod`)의
   ephemeral 노드에 접속한 뒤 전용 `ed25519` SSH 키와 고정된 `known_hosts`
   (`StrictHostKeyChecking=yes`, 비밀번호 인증·`accept-new` 미사용)로 대상 서버에 접속한다.
 - CI는 게시한 커밋의 아래 6개 파일만 archive로 전송해 커밋별 releases 경로에서 실행한다.
