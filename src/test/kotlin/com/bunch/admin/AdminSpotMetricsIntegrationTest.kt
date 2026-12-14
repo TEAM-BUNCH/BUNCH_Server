@@ -8,11 +8,13 @@ import com.bunch.feed.application.AdvertisementService
 import com.bunch.feed.infra.SpotMetricsScheduler
 import com.bunch.global.redis.AdminSessionRedisRepository
 import com.bunch.global.redis.RefreshTokenRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.bunch.global.security.TokenProvider
 import com.bunch.kok.application.KokService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -259,7 +261,7 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
         mvc.perform(post("/api/v1/feed/advertisements/$id/$kind").header(HttpHeaders.AUTHORIZATION, bearer))
 
     private fun stop(id: Long) {
-        mvc.perform(post("/api/v1/admin/spots/$id/stop").header(HttpHeaders.AUTHORIZATION, adminBearer()))
+        mvc.perform(post("/api/v1/admin/spots/$id/stop").cookie(adminCookie()))
             .andExpect(status().isOk)
     }
 
@@ -269,7 +271,7 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
         data("/api/v1/admin/spots?size=100")["items"].single { it["id"].asLong() == id }
 
     private fun data(path: String): JsonNode {
-        val response = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, adminBearer()))
+        val response = mvc.perform(get(path).cookie(adminCookie()))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.success").value(true))
             .andReturn().response
@@ -284,8 +286,8 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
         return "Bearer ${pair.accessToken}"
     }
 
-    private fun adminBearer(): String {
-        adminToken?.let { return "Bearer $it" }
+    private fun adminCookie(): Cookie {
+        adminToken?.let { return Cookie(AdminSessionCookie.NAME, it) }
         val account = accounts.saveAndFlush(
             AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
         )
@@ -293,6 +295,6 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
         adminSessions.create(AdminTokens.hash(created), account.id)
         admin = account
         adminToken = created
-        return "Bearer $created"
+        return Cookie(AdminSessionCookie.NAME, created)
     }
 }

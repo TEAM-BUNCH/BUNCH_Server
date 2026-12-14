@@ -10,6 +10,7 @@ import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.AdminSessionRedisRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.bunch.social.api.dto.CreateSocialCommentRequest
 import com.bunch.social.api.dto.SocialContentReportRequest
@@ -17,13 +18,13 @@ import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialContentReportService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
@@ -272,13 +273,13 @@ class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
         period: String?
     ): ResultActions = mvc.perform(
         post("/api/v1/admin/reports/$number/actions")
-            .header(HttpHeaders.AUTHORIZATION, bearer())
+            .cookie(adminCookie())
             .contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsString(mapOf("action" to action, "memo" to memo, "period" to period)))
     )
 
     private fun release(member: Long): ResultActions = mvc.perform(
-        post("/api/v1/admin/members/$member/suspension/release").header(HttpHeaders.AUTHORIZATION, bearer())
+        post("/api/v1/admin/members/$member/suspension/release").cookie(adminCookie())
     )
 
     private fun ResultActions.expectError(error: ErrorCode) {
@@ -286,15 +287,15 @@ class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
     }
 
     private fun read(path: String): JsonNode {
-        val response = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer()))
+        val response = mvc.perform(get(path).cookie(adminCookie()))
             .andExpect(status().isOk)
             .andReturn()
             .response
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
     }
 
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
+    private fun adminCookie(): Cookie {
+        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
         val account = accounts.saveAndFlush(
             AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
         )
@@ -302,7 +303,7 @@ class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
         sessions.create(AdminTokens.hash(created), account.id)
         admin = account
         token = created
-        return "Bearer $created"
+        return Cookie(AdminSessionCookie.NAME, created)
     }
 
     private data class Scene(

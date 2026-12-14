@@ -16,14 +16,7 @@ data class AdminLoginRequest(
     override fun toString(): String = "AdminLoginRequest"
 }
 
-data class AdminLoginResponse(
-    val accessToken: String,
-    val username: String,
-    val profileImageUrl: String?
-) {
-    override fun toString(): String = "AdminLoginResponse"
-}
-
+/** The answer of the login and of the profile. The session token is not here: it is a cookie scripts cannot read. */
 data class AdminProfileResponse(
     val username: String,
     val profileImageUrl: String?

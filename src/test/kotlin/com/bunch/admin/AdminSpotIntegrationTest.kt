@@ -8,9 +8,11 @@ import com.bunch.feed.application.AdvertisementService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.R2ObjectStorage
 import com.bunch.global.redis.AdminSessionRedisRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -19,7 +21,6 @@ import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.ActiveProfiles
@@ -249,7 +250,7 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
         mvc.perform(multipart("/api/v1/admin/spots").file(part(form())).file(photo()))
             .andExpect(status().isUnauthorized)
         mvc.perform(get("/api/v1/admin/spots/1")).andExpect(status().isUnauthorized)
-        mvc.perform(get("/api/v1/admin/spots/999999999").header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(get("/api/v1/admin/spots/999999999").cookie(adminCookie()))
             .andExpect(status().isNotFound)
         update(999999999, form(), photo()).andExpect(status().isNotFound)
         assertThat(uploads()).isZero()
@@ -297,7 +298,7 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
     ): ResultActions {
         val request = multipart(method, path).file(part(form))
         photo?.let { request.file(it) }
-        return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer()))
+        return mvc.perform(request.cookie(adminCookie()))
     }
 
     private fun created(
@@ -312,7 +313,7 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
     ): JsonNode = data(update(id, form, photo))
 
     private fun read(id: Long): JsonNode =
-        data(mvc.perform(get("/api/v1/admin/spots/$id").header(HttpHeaders.AUTHORIZATION, bearer())))
+        data(mvc.perform(get("/api/v1/admin/spots/$id").cookie(adminCookie())))
 
     private fun data(result: ResultActions): JsonNode {
         val response = result.andExpect(status().isOk).andReturn().response
@@ -352,8 +353,8 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
     private fun calls(name: String): Int =
         Mockito.mockingDetails(objects).invocations.count { it.method.name == name }
 
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
+    private fun adminCookie(): Cookie {
+        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
         val account = accounts.saveAndFlush(
             AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
         )
@@ -361,6 +362,6 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
         sessions.create(AdminTokens.hash(created), account.id)
         admin = account
         token = created
-        return "Bearer $created"
+        return Cookie(AdminSessionCookie.NAME, created)
     }
 }
