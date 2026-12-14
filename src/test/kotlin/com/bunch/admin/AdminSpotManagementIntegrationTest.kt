@@ -8,9 +8,11 @@ import com.bunch.feed.application.AdvertisementService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.R2ObjectStorage
 import com.bunch.global.redis.AdminSessionRedisRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -19,7 +21,6 @@ import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.ActiveProfiles
@@ -251,13 +252,13 @@ class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
     }
 
     private fun send(request: MockMultipartHttpServletRequestBuilder) =
-        mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(request.cookie(adminCookie()))
 
     private fun fetch(path: String): ResultActions =
-        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(get(path).cookie(adminCookie()))
 
     private fun stop(id: Long): ResultActions =
-        mvc.perform(post("/api/v1/admin/spots/$id/stop").header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(post("/api/v1/admin/spots/$id/stop").cookie(adminCookie()))
 
     private fun ResultActions.expectConflict() {
         andExpect(status().isConflict).andExpect(jsonPath("$.error.code").value("ADMIN_003"))
@@ -276,8 +277,8 @@ class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
     }
 
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
+    private fun adminCookie(): Cookie {
+        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
         val account = accounts.saveAndFlush(
             AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
         )
@@ -285,7 +286,7 @@ class AdminSpotManagementIntegrationTest : BunchIntegrationSupport() {
         sessions.create(AdminTokens.hash(created), account.id)
         admin = account
         token = created
-        return "Bearer $created"
+        return Cookie(AdminSessionCookie.NAME, created)
     }
 
     private data class Scene(

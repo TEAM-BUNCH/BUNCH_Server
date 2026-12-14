@@ -13,6 +13,7 @@ import com.bunch.bundle.domain.BundleStatus
 import com.bunch.member.application.MemberWithdrawalService
 import com.bunch.report.infra.RemovedTargetReportSweeper
 import com.bunch.global.redis.AdminSessionRedisRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.bunch.social.api.dto.CreateSocialCommentRequest
 import com.bunch.social.api.dto.SocialContentReportRequest
@@ -20,13 +21,13 @@ import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialContentReportService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -234,10 +235,10 @@ class AdminReportQueryIntegrationTest : BunchIntegrationSupport() {
     @Test
     fun `wrong values, unknown numbers and callers who are not administrators are refused`() {
         listOf("page=0", "size=101", "status=WRONG", "type=WRONG", "query=${"a".repeat(51)}").forEach {
-            mvc.perform(get("/api/v1/admin/reports?$it").header(HttpHeaders.AUTHORIZATION, bearer()))
+            mvc.perform(get("/api/v1/admin/reports?$it").cookie(adminCookie()))
                 .andExpect(status().isBadRequest)
         }
-        mvc.perform(get("/api/v1/admin/reports/999999999").header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(get("/api/v1/admin/reports/999999999").cookie(adminCookie()))
             .andExpect(status().isNotFound)
             .andExpect(jsonPath("$.error.code").value("RESOURCE_001"))
         mvc.perform(get("/api/v1/admin/reports")).andExpect(status().isUnauthorized)
@@ -384,7 +385,7 @@ class AdminReportQueryIntegrationTest : BunchIntegrationSupport() {
         assertThat(titles("AUTO")).containsExactly("자동")
         // The result is told of in the tab of the handled ones only.
         listOf("status=RECEIVED&result=HIDDEN", "result=AUTO", "status=ACTIONED&result=WRONG").forEach {
-            mvc.perform(get("/api/v1/admin/reports?$it").header(HttpHeaders.AUTHORIZATION, bearer()))
+            mvc.perform(get("/api/v1/admin/reports?$it").cookie(adminCookie()))
                 .andExpect(status().isBadRequest)
         }
     }
@@ -470,15 +471,15 @@ class AdminReportQueryIntegrationTest : BunchIntegrationSupport() {
     }
 
     private fun read(path: String): JsonNode {
-        val response = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer()))
+        val response = mvc.perform(get(path).cookie(adminCookie()))
             .andExpect(status().isOk)
             .andReturn()
             .response
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
     }
 
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
+    private fun adminCookie(): Cookie {
+        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
         val account = accounts.saveAndFlush(
             AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
         )
@@ -486,6 +487,6 @@ class AdminReportQueryIntegrationTest : BunchIntegrationSupport() {
         sessions.create(AdminTokens.hash(created), account.id)
         admin = account
         token = created
-        return "Bearer $created"
+        return Cookie(AdminSessionCookie.NAME, created)
     }
 }

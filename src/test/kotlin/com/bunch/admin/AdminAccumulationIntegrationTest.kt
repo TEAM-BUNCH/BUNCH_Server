@@ -9,6 +9,7 @@ import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.global.redis.AdminSessionRedisRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.bunch.social.api.dto.CreateSocialCommentRequest
 import com.bunch.social.api.dto.SocialContentReportRequest
@@ -16,13 +17,13 @@ import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialContentReportService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
@@ -247,7 +248,7 @@ class AdminAccumulationIntegrationTest : BunchIntegrationSupport() {
     }
 
     private fun adminGet(path: String): ResultActions =
-        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(get(path).cookie(adminCookie()))
 
     // A reported bundle its bunch deleted, as the system notes it [daysAgo] days ago.
     private fun selfDeleted(
@@ -352,26 +353,26 @@ class AdminAccumulationIntegrationTest : BunchIntegrationSupport() {
         memo: String?
     ): ResultActions = mvc.perform(
         post("/api/v1/admin/reports/$number/actions")
-            .header(HttpHeaders.AUTHORIZATION, bearer())
+            .cookie(adminCookie())
             .contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsString(mapOf("action" to action, "memo" to memo)))
     ).andExpect(status().isOk)
 
     private fun unhide(number: Long) {
-        mvc.perform(post("/api/v1/admin/reports/$number/unhide").header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(post("/api/v1/admin/reports/$number/unhide").cookie(adminCookie()))
             .andExpect(status().isOk)
     }
 
     private fun detail(number: Long): JsonNode {
-        val response = mvc.perform(get("/api/v1/admin/reports/$number").header(HttpHeaders.AUTHORIZATION, bearer()))
+        val response = mvc.perform(get("/api/v1/admin/reports/$number").cookie(adminCookie()))
             .andExpect(status().isOk)
             .andReturn()
             .response
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
     }
 
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
+    private fun adminCookie(): Cookie {
+        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
         val account = accounts.saveAndFlush(
             AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
         )
@@ -379,7 +380,7 @@ class AdminAccumulationIntegrationTest : BunchIntegrationSupport() {
         sessions.create(AdminTokens.hash(created), account.id)
         admin = account
         token = created
-        return "Bearer $created"
+        return Cookie(AdminSessionCookie.NAME, created)
     }
 
     private data class Scene(
