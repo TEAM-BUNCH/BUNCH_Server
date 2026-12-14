@@ -1,6 +1,6 @@
 package com.bunch.feed
 
-import com.bunch.feed.service.AdvertisementSelector
+import com.bunch.feed.application.AdvertisementSelector
 
 /** Exercises the production default argument in a JVM with only java.base available. */
 object AdvertisementRuntimeProbe {

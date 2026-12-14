@@ -1,9 +1,9 @@
 package com.bunch.recommendation
 
 import com.bunch.recommendation.domain.RecommendedBundleQueueRepository
-import com.bunch.recommendation.service.RecommendedBundleExpiration
-import com.bunch.recommendation.service.RecommendedBundleRecalculation
-import com.bunch.recommendation.service.RecommendedBundleScheduler
+import com.bunch.recommendation.application.RecommendedBundleExpiration
+import com.bunch.recommendation.application.RecommendedBundleRecalculation
+import com.bunch.recommendation.infra.RecommendedBundleScheduler
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doReturn

@@ -4,11 +4,11 @@ import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bundle.domain.BundleParticipantRepository
 import com.bunch.bundle.domain.BundlePhotoPickRepository
-import com.bunch.bundle.service.BundlePhotoPickService
+import com.bunch.bundle.application.BundlePhotoPickService
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
-import com.bunch.bundle.dto.*
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.*
+import com.bunch.bundle.application.BundleService
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
 import com.bunch.image.domain.ImageAsset

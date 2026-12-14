@@ -1,9 +1,9 @@
 package com.bunch.recommendation
 
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.dto.BundleSnapshot
-import com.bunch.bundle.dto.CreateBundleRequest
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.BundleSnapshot
+import com.bunch.bundle.api.dto.CreateBundleRequest
+import com.bunch.bundle.application.BundleService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

@@ -1,6 +1,5 @@
 package com.bunch.social.domain
 
-import com.bunch.feed.domain.FeedAccessRepository
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 

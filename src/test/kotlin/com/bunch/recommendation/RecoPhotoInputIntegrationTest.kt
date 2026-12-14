@@ -5,7 +5,7 @@ import com.bunch.recommendation.domain.combination.AiStatus
 import com.bunch.recommendation.domain.combination.PhotoQuality
 import com.bunch.recommendation.domain.combination.SourceType
 import com.bunch.recommendation.domain.combination.TimeState
-import com.bunch.recommendation.service.RecoPhotoInputBuilder
+import com.bunch.recommendation.application.RecoPhotoInputBuilder
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

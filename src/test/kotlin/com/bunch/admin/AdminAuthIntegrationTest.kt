@@ -2,14 +2,16 @@ package com.bunch.admin
 
 import com.bunch.admin.domain.AdminAccount
 import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.admin.service.AdminAccountBootstrap
+import com.bunch.admin.infra.AdminAccountBootstrap
 import com.bunch.global.config.AdminSecurityConfig
 import com.bunch.global.exception.ErrorCode
-import com.bunch.global.redis.AdminSessionRedisRepository
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.AdminTokens
 import com.bunch.global.security.TokenProvider
 import com.fasterxml.jackson.databind.ObjectMapper
+import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -22,7 +24,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -60,6 +61,8 @@ class AdminAuthIntegrationTest @Autowired constructor(
             .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
             .andExpect(jsonPath("$.data.username").value(name))
             .andExpect(jsonPath("$.data.profileImageUrl").isEmpty)
+            // The token goes to the browser as a cookie only.
+            .andExpect(jsonPath("$.data.accessToken").doesNotExist())
             .token()
 
         me(token)
@@ -68,6 +71,24 @@ class AdminAuthIntegrationTest @Autowired constructor(
         // The token itself is not stored.
         assertThat(redis.hasKey("admin:session:$token")).isFalse()
         assertThat(redis.hasKey(sessionKey(token))).isTrue()
+    }
+
+    @Test
+    fun `the session cookie cannot be read by scripts and ends with the browser`() {
+        val setCookie = login(account()).andReturn().response.getHeader(HttpHeaders.SET_COOKIE)!!
+
+        assertThat(setCookie).startsWith("${AdminSessionCookie.NAME}=")
+        assertThat(setCookie).contains("HttpOnly", "Secure", "SameSite=Strict", "Path=/")
+        // A session cookie: the end of the session is decided by the session store.
+        assertThat(setCookie).doesNotContain("Max-Age", "Expires")
+    }
+
+    @Test
+    fun `a Bearer header no longer opens an admin session`() {
+        val token = login(account()).token()
+
+        mvc.perform(get("/api/v1/admin/me").header(HttpHeaders.AUTHORIZATION, "Bearer $token"))
+            .andExpect(status().isUnauthorized)
     }
 
     @Test
@@ -92,10 +113,15 @@ class AdminAuthIntegrationTest @Autowired constructor(
         val first = login(name).token()
         val second = login(name).token()
 
-        mvc.perform(post("/api/v1/admin/auth/logout").bearer(first)).andExpect(status().isOk)
+        val loggedOut = mvc.perform(post("/api/v1/admin/auth/logout").cookie(cookie(first)))
+            .andExpect(status().isOk)
+            .andReturn().response.getHeader(HttpHeaders.SET_COOKIE)!!
+        // The browser is told to forget the cookie.
+        assertThat(loggedOut).startsWith("${AdminSessionCookie.NAME}=;")
+        assertThat(loggedOut).contains("Max-Age=0", "HttpOnly", "Path=/")
 
         me(first).expectError(ErrorCode.UNAUTHORIZED)
-        mvc.perform(post("/api/v1/admin/auth/logout").bearer(first)).andExpect(status().isUnauthorized)
+        mvc.perform(post("/api/v1/admin/auth/logout").cookie(cookie(first))).andExpect(status().isUnauthorized)
         me(second).andExpect(status().isOk)
     }
 
@@ -110,6 +136,7 @@ class AdminAuthIntegrationTest @Autowired constructor(
         // What the expiry of the key does after an idle hour.
         redis.delete(sessionKey(token))
         me(token).expectError(ErrorCode.UNAUTHORIZED)
+            .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")))
     }
 
     @Test
@@ -118,7 +145,9 @@ class AdminAuthIntegrationTest @Autowired constructor(
         val appToken = tokenProvider.createAccessToken(1, "ROLE_USER", UUID.randomUUID().toString())
 
         me(appToken).expectError(ErrorCode.UNAUTHORIZED)
-        mvc.perform(get("/api/v1/members/me").bearer(adminToken)).andExpect(status().isUnauthorized)
+        mvc.perform(get("/api/v1/members/me").header(HttpHeaders.AUTHORIZATION, "Bearer $adminToken"))
+            .andExpect(status().isUnauthorized)
+        mvc.perform(get("/api/v1/members/me").cookie(cookie(adminToken))).andExpect(status().isUnauthorized)
         mvc.perform(get("/api/v1/admin/me")).andExpect(status().isUnauthorized)
         mvc.perform(get("/api/v1/admin/anything-else")).andExpect(status().isUnauthorized)
     }
@@ -167,6 +196,7 @@ class AdminAuthIntegrationTest @Autowired constructor(
         accounts.delete(accounts.findByUsername(name)!!)
 
         me(token).expectError(ErrorCode.UNAUTHORIZED)
+            .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")))
         assertThat(redis.hasKey(sessionKey(token))).isFalse()
     }
 
@@ -197,7 +227,7 @@ class AdminAuthIntegrationTest @Autowired constructor(
     }
 
     @Test
-    fun `admin CORS allows configured origin without credentials and rejects disallowed origins`() {
+    fun `admin CORS lets the browser send the cookie from a configured origin only`() {
         val allowedOrigin = "http://localhost:5173"
         val disallowedOrigin = "https://evil.example.com"
         val token = login(account()).token()
@@ -206,20 +236,20 @@ class AdminAuthIntegrationTest @Autowired constructor(
             options("/api/v1/admin/me")
                 .header(HttpHeaders.ORIGIN, allowedOrigin)
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET")
-                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization, Content-Type")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Content-Type")
         )
             .andExpect(status().isOk)
             .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, allowedOrigin))
-            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS))
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
 
         mvc.perform(
             get("/api/v1/admin/me")
                 .header(HttpHeaders.ORIGIN, allowedOrigin)
-                .bearer(token)
+                .cookie(cookie(token))
         )
             .andExpect(status().isOk)
             .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, allowedOrigin))
-            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS))
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS, "true"))
 
         mvc.perform(
             options("/api/v1/admin/me")
@@ -239,6 +269,22 @@ class AdminAuthIntegrationTest @Autowired constructor(
         assertThat(
             AdminSecurityConfig.parseAllowedOrigins("https://admin.bunch.kr/, http://localhost:5173/ , ")
         ).containsExactly("https://admin.bunch.kr", "http://localhost:5173")
+    }
+
+    @Test
+    fun `a page of another origin cannot change anything with the session cookie`() {
+        val token = login(account()).token()
+
+        mvc.perform(
+            post("/api/v1/admin/auth/logout")
+                .header(HttpHeaders.ORIGIN, "https://evil.example.com")
+                .cookie(cookie(token))
+        )
+            .andExpect(status().isForbidden)
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+
+        // The session was not ended by it.
+        me(token).andExpect(status().isOk)
     }
 
     private fun account(): String {
@@ -267,17 +313,15 @@ class AdminAuthIntegrationTest @Autowired constructor(
                 .content(body)
         )
 
-    private fun me(token: String): ResultActions = mvc.perform(get("/api/v1/admin/me").bearer(token))
+    private fun me(token: String): ResultActions = mvc.perform(get("/api/v1/admin/me").cookie(cookie(token)))
 
-    private fun MockHttpServletRequestBuilder.bearer(token: String) =
-        header(HttpHeaders.AUTHORIZATION, "Bearer $token")
+    private fun cookie(token: String) = Cookie(AdminSessionCookie.NAME, token)
 
-    private fun ResultActions.token(): String =
-        mapper.readTree(andReturn().response.contentAsString).path("data").path("accessToken").asText()
+    // The token is in the cookie the login sets, as the browser would keep it.
+    private fun ResultActions.token(): String = andReturn().response.getCookie(AdminSessionCookie.NAME)!!.value
 
-    private fun ResultActions.expectError(error: ErrorCode) {
+    private fun ResultActions.expectError(error: ErrorCode): ResultActions =
         andExpect(status().`is`(error.status)).andExpect(jsonPath("$.error.code").value(error.code))
-    }
 
     private fun sessionKey(token: String) = "admin:session:${AdminTokens.hash(token)}"
 

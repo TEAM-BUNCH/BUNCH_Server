@@ -8,7 +8,7 @@ import com.bunch.photo.domain.DateSource
 import com.bunch.photo.domain.Photo
 import com.bunch.photo.domain.PhotoRepository
 import com.bunch.photo.domain.ProcessingStatus
-import com.bunch.photo.service.PhotoService
+import com.bunch.photo.application.PhotoService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

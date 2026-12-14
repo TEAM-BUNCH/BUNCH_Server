@@ -3,9 +3,9 @@ package com.bunch.member
 import com.bunch.bunch.domain.CharacterType
 import com.bunch.bunch.domain.MembershipStatus
 import com.bunch.bunch.domain.Visibility
-import com.bunch.bunch.dto.BunchResponse
-import com.bunch.bunch.dto.CreateBunchRequest
-import com.bunch.bunch.service.BunchService
+import com.bunch.bunch.api.dto.BunchResponse
+import com.bunch.bunch.api.dto.CreateBunchRequest
+import com.bunch.bunch.application.BunchService
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenPair
 import com.bunch.global.security.TokenProvider

@@ -4,7 +4,7 @@ import com.bunch.global.image.ImageQualityGrade
 import com.bunch.global.image.PhotoImage
 import com.bunch.photo.domain.PhotoRecoFeatureRepository
 import com.bunch.photo.domain.PhotoSourceType
-import com.bunch.photo.service.PhotoUploadKind
+import com.bunch.photo.domain.PhotoUploadKind
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

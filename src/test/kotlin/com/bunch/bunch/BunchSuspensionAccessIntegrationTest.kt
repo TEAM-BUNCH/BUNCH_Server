@@ -1,14 +1,14 @@
 package com.bunch.bunch
 
 import com.bunch.bunch.domain.Visibility
-import com.bunch.bunch.dto.BunchMembershipExitRequest
-import com.bunch.bunch.service.BunchListService
+import com.bunch.bunch.api.dto.BunchMembershipExitRequest
+import com.bunch.bunch.application.BunchListService
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.service.BundleRealtimeAuthorizationInterceptor
-import com.bunch.bundle.service.BundleRealtimeSessionRegistry
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.infra.websocket.BundleRealtimeAuthorizationInterceptor
+import com.bunch.bundle.infra.websocket.BundleRealtimeSessionRegistry
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider

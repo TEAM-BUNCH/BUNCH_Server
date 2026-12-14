@@ -9,11 +9,11 @@ import com.bunch.bundle.domain.BundlePhotoOrderMarkRepository
 import com.bunch.bundle.domain.BundlePhotoRepository
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.dto.MoveBundlePhotoRequest
-import com.bunch.bundle.service.BundleAccessService
-import com.bunch.bundle.service.BundlePhotoOrderService
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.MoveBundlePhotoRequest
+import com.bunch.bundle.application.BundleAccessService
+import com.bunch.bundle.application.BundlePhotoOrderService
+import com.bunch.bundle.application.BundleService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ProfileImageStorage
 import com.bunch.image.domain.ImageAsset

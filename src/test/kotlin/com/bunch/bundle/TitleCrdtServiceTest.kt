@@ -1,6 +1,6 @@
 package com.bunch.bundle
 
-import com.bunch.bundle.service.TitleCrdtService
+import com.bunch.bundle.application.TitleCrdtService
 import com.bunch.global.exception.BusinessException
 import org.automerge.AmValue
 import org.automerge.Document

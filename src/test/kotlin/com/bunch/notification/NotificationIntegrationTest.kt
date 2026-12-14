@@ -5,7 +5,7 @@ import com.bunch.bunch.domain.BunchAccessNotice
 import com.bunch.bunch.domain.BunchAccessNoticeReason
 import com.bunch.bunch.domain.BunchAccessNoticeRepository
 import com.bunch.bundle.domain.Bundle
-import com.bunch.bundle.service.BundleAccessService
+import com.bunch.bundle.application.BundleAccessService
 import com.bunch.bundle.domain.BundleParticipant
 import com.bunch.bundle.domain.BundleParticipantRepository
 import com.bunch.bundle.domain.BundleRepository
@@ -14,10 +14,10 @@ import com.bunch.notification.domain.Notification
 import com.bunch.notification.domain.NotificationRepository
 import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
-import com.bunch.notification.dto.NotificationTarget
-import com.bunch.notification.service.NotificationRetention
-import com.bunch.notification.service.NotificationService
-import com.bunch.notification.service.NotificationWriter
+import com.bunch.notification.domain.NotificationTarget
+import com.bunch.notification.infra.NotificationRetention
+import com.bunch.notification.application.NotificationService
+import com.bunch.notification.application.NotificationWriter
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach

@@ -1,14 +1,14 @@
 package com.bunch.social
 
 import com.bunch.bunch.BunchIntegrationSupport
-import com.bunch.bunch.domain.BunchBlock
-import com.bunch.bunch.domain.BunchBlockRepository
-import com.bunch.bunch.domain.BunchFollow
-import com.bunch.bunch.domain.BunchFollowRepository
-import com.bunch.bunch.domain.BunchFollowStatus
-import com.bunch.bunch.domain.BunchProfileReport
-import com.bunch.bunch.domain.BunchProfileReportRepository
-import com.bunch.bunch.domain.BunchReportReason
+import com.bunch.social.domain.BunchBlock
+import com.bunch.social.domain.BunchBlockRepository
+import com.bunch.social.domain.BunchFollow
+import com.bunch.social.domain.BunchFollowRepository
+import com.bunch.social.domain.BunchFollowStatus
+import com.bunch.social.domain.BunchProfileReport
+import com.bunch.social.domain.BunchProfileReportRepository
+import com.bunch.social.domain.BunchReportReason
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleParticipant
@@ -23,12 +23,12 @@ import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
 import com.bunch.notification.domain.NotificationRepository
 import com.bunch.notification.domain.NotificationType
-import com.bunch.notification.service.NotificationService
-import com.bunch.notification.service.PublishedNotificationAccess
+import com.bunch.notification.application.NotificationService
+import com.bunch.notification.application.PublishedNotificationAccess
 import com.bunch.social.domain.SocialCommentRepository
-import com.bunch.social.dto.CreateSocialCommentRequest
-import com.bunch.social.dto.SocialCommentItem
-import com.bunch.social.service.SocialCommentService
+import com.bunch.social.api.dto.CreateSocialCommentRequest
+import com.bunch.social.api.dto.SocialCommentItem
+import com.bunch.social.application.SocialCommentService
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
@@ -665,7 +665,7 @@ class SocialCommentIntegrationTest : BunchIntegrationSupport() {
         mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer))
             .andExpect(status().isOk).andExpect(jsonPath("$.data.totalCount").value(1))
         val controllerMethods = mappings.handlerMethods.filterValues {
-            it.beanType == com.bunch.social.controller.SocialCommentController::class.java
+            it.beanType == com.bunch.social.api.SocialCommentController::class.java
         }.keys.flatMap { it.methodsCondition.methods }
         assertThat(controllerMethods).doesNotContain(
             org.springframework.web.bind.annotation.RequestMethod.PATCH,

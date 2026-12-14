@@ -1,16 +1,16 @@
 package com.bunch.member
 
 import com.bunch.bunch.BunchIntegrationSupport
-import com.bunch.bunch.domain.BunchReportReason
-import com.bunch.bunch.dto.BunchReportRequest
-import com.bunch.bunch.dto.FollowDecision
-import com.bunch.bunch.dto.FollowState
-import com.bunch.bunch.service.BunchSocialService
+import com.bunch.social.domain.BunchReportReason
+import com.bunch.social.api.dto.BunchReportRequest
+import com.bunch.social.api.dto.FollowDecision
+import com.bunch.social.api.dto.FollowState
+import com.bunch.social.application.BunchSocialService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
-import com.bunch.member.dto.MemberSocialBunchItem
-import com.bunch.member.service.MemberSocialProfileService
+import com.bunch.member.api.dto.MemberSocialBunchItem
+import com.bunch.member.application.MemberSocialProfileService
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach

@@ -4,9 +4,9 @@ import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.MembershipRole
 import com.bunch.bundle.domain.BundlePhotoRepository
 import com.bunch.bundle.domain.BundleRepository
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.dto.CreateBundleRequest
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.CreateBundleRequest
+import com.bunch.bundle.application.BundleService
 import com.bunch.global.image.ProfileImageStorage
 import com.bunch.image.domain.ImageAsset
 import com.bunch.image.domain.ImageAssetRepository
@@ -16,8 +16,8 @@ import com.bunch.photo.domain.PhotoRepository
 import com.bunch.photo.domain.PhotoUploader
 import com.bunch.photo.domain.PhotoUploaderRepository
 import com.bunch.photo.domain.ProcessingStatus
-import com.bunch.photo.service.PhotoChangedEvent
-import com.bunch.photo.service.PhotoService
+import com.bunch.photo.application.PhotoChangedEvent
+import com.bunch.photo.application.PhotoService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

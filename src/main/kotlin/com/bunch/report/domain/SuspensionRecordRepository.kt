@@ -1,11 +1,7 @@
 package com.bunch.report.domain
 
-import com.bunch.bunch.domain.BunchReportReason
+import com.bunch.social.domain.BunchReportReason
 import com.bunch.bunch.domain.MembershipRole
-import com.bunch.report.dto.BunchProfileRow
-import com.bunch.report.dto.MemberBunchRow
-import com.bunch.report.dto.MemberProfileRow
-import com.bunch.report.dto.StoredSuspension
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository

@@ -2,10 +2,10 @@ package com.bunch.photo
 
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
-import com.bunch.photo.service.PhotoChangedEvent
-import com.bunch.photo.service.PhotoService
-import com.bunch.photo.service.PhotoUploadKind
-import com.bunch.photo.service.PhotoUploadLimits
+import com.bunch.photo.application.PhotoChangedEvent
+import com.bunch.photo.application.PhotoService
+import com.bunch.photo.domain.PhotoUploadKind
+import com.bunch.photo.application.PhotoUploadLimits
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`

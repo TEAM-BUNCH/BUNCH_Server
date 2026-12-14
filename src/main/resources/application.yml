@@ -40,6 +40,9 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
       timeout: 2s
 profanity:
   dictionary-path: ${PROFANITY_DICTIONARY_PATH:}
@@ -108,6 +111,9 @@ notification:
 admin:
   cors:
     allowed-origins: ${ADMIN_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  # The session cookie of BUNCH Admin. Secure needs https; a local http server can turn it off.
+  cookie:
+    secure: ${ADMIN_COOKIE_SECURE:true}
   # The first account of BUNCH Admin, made at the start when both are set and the account is not there.
   # See docs/specs/admin-auth.md for how to make the BCrypt hash.
   bootstrap:

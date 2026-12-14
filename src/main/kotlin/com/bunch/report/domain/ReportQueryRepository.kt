@@ -1,11 +1,6 @@
 package com.bunch.report.domain
 
-import com.bunch.bunch.domain.BunchReportReason
-import com.bunch.report.dto.ReportEntry
-import com.bunch.report.dto.ReportPreview
-import com.bunch.report.dto.ReportSummary
-import com.bunch.report.dto.ReportTargetKey
-import com.bunch.report.dto.ReportTargetState
+import com.bunch.social.domain.BunchReportReason
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository

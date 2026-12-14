@@ -2,7 +2,7 @@ package com.bunch.photo
 
 import com.bunch.global.image.ImageFingerprint
 import com.bunch.global.image.PhotoImage
-import com.bunch.photo.service.PhotoUploadKind
+import com.bunch.photo.domain.PhotoUploadKind
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest

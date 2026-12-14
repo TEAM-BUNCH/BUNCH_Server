@@ -1,6 +1,6 @@
 package com.bunch.bunch
 
-import com.bunch.bunch.service.BunchPublicService
+import com.bunch.bunch.application.BunchPublicService
 import com.bunch.global.exception.ErrorCode
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

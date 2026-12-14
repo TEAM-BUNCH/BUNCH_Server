@@ -1,6 +1,6 @@
 package com.bunch.feed
 
-import com.bunch.feed.service.AdvertisementSelector
+import com.bunch.feed.application.AdvertisementSelector
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.io.File

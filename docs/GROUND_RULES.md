@@ -17,22 +17,22 @@
 ## 2. 구현·API·데이터 규칙
 
 - Kotlin 1.9.25, Spring Boot 3.5.4, JDK 21과 루트 단일 Gradle 모듈을 유지한다.
-- 기본 패키지는 `com.bunch`다. `global`에는 공통 설정과 보안·OIDC·Redis 등 기술 처리를 둔다.
-  인증은 `auth`, 현재 개인 계정·소셜 식별자 영속성은 `member`가 담당한다.
+- 기본 패키지는 `com.bunch`다. `global`에는 공통 설정과 보안·OIDC·Redis·공용 이미지 파이프라인 등 기술 처리를 둔다.
+  인증은 `auth`, 현재 개인 계정·소셜 식별자 영속성은 `member`, 푸시 발송은 `push`,
+  소셜 관계·신고·숨김·접근 정책은 `social`이 담당한다.
   새 도메인은 실제 기능을 개발할 때 추가하며 빈 계층을 미리 만들지 않는다.
-- 기능 코드는 도메인 이름 디렉터리를 먼저 두고, 그 아래를 `controller`, `service`,
-  `domain`, `dto`로 분리한다. 각 계층은 필요한 코드가 생길 때 생성한다.
-  JWT·보안 필터는 `global/security`, 제공자 토큰 검증은 `global/oidc`,
-  Redis 토큰 저장 처리는 `global/redis`로 분리한다. 공통 기술 코드는
-  기능 Controller·Service·응답 DTO에 의존하지 않는다.
-  엔티티·JPA Repository는 해당 도메인의 `domain`, 유스케이스는 `service`에 둔다.
+- 기능 코드는 도메인 이름 디렉터리를 먼저 두고, 그 아래를 `api`, `api/dto`, `application`,
+  `domain`, `infra`로 분리한다. 각 계층은 필요한 코드가 생길 때 생성한다.
+  공통 기술 코드는 기능 도메인의 `api`, `application`, `domain`, `infra`에 역의존하지 않으며,
+  다른 도메인의 `infra`나 `feed`, `admin` 도메인을 직접 참조하지 않는다(`admin`의 운영 조회/조치 제외).
+  컨트롤러 외 공통 HTTP 보조는 해당 도메인의 `api/support`에 둘 수 있다.
 
   ```text
   com/bunch/<도메인 이름>/
-  ├── controller/  # HTTP 요청·응답 처리
-  ├── service/     # 유스케이스 실행·트랜잭션 관리
-  ├── domain/      # 엔티티·값 객체·도메인 규칙
-  └── dto/         # 요청·응답 데이터 모델
+  ├── api/          # REST · STOMP 컨트롤러 (dto/ 요청·응답 모델, support/ HTTP 보조 포함)
+  ├── application/  # 유스케이스 실행 · 트랜잭션 관리 · 도메인 간 협력
+  ├── domain/       # 엔티티 · 값 객체 · Repository · 도메인 규칙
+  └── infra/        # 스케줄러 · 워커 · 외부 연동 · WebSocket 세부 구현
   ```
 
 - DTO를 제외한 새 최상위 타입은 타입별 파일에 둔다. 관련 DTO는 기능 단위로 묶을 수 있지만,

@@ -1,6 +1,6 @@
 package com.bunch.bunch
 
-import com.bunch.bunch.service.InvitationInput
+import com.bunch.bunch.application.InvitationInput
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import org.assertj.core.api.Assertions.assertThat

@@ -1,6 +1,6 @@
 package com.bunch.bundle
 
-import com.bunch.bundle.service.BundleStagePolicy
+import com.bunch.bundle.application.BundleStagePolicy
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import org.junit.jupiter.api.Test

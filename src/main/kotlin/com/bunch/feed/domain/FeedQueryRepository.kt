@@ -1,5 +1,6 @@
 package com.bunch.feed.domain
 
+import com.bunch.social.domain.FeedAccessRepository
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundlePhoto
 import org.springframework.data.domain.Pageable
@@ -42,7 +43,7 @@ interface FeedQueryRepository : Repository<Bundle, Long> {
     @Query("""select follow.id as id, follow.followedBunchId as followedBunchId,
         follow.status as status, follow.approvedAt as approvedAt from BunchFollow follow
         where follow.followerBunchId = :currentBunchId
-        and follow.status = com.bunch.bunch.domain.BunchFollowStatus.APPROVED
+        and follow.status = com.bunch.social.domain.BunchFollowStatus.APPROVED
         order by follow.id
     """)
     fun approvedFollowing(currentBunchId: Long): List<FollowingContext>
@@ -64,7 +65,7 @@ interface FeedQueryRepository : Repository<Bundle, Long> {
     interface FollowingContext {
         val id: Long
         val followedBunchId: Long
-        val status: com.bunch.bunch.domain.BunchFollowStatus
+        val status: com.bunch.social.domain.BunchFollowStatus
         val approvedAt: Instant?
     }
 

@@ -4,10 +4,10 @@ import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.dto.BundleDateRequest
-import com.bunch.bundle.dto.BundleParticipantRequest
-import com.bunch.bundle.dto.BundleTextRequest
-import com.bunch.bundle.dto.PublishBundleRequest
+import com.bunch.bundle.api.dto.BundleDateRequest
+import com.bunch.bundle.api.dto.BundleParticipantRequest
+import com.bunch.bundle.api.dto.BundleTextRequest
+import com.bunch.bundle.api.dto.PublishBundleRequest
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider

@@ -7,12 +7,12 @@ import com.bunch.bundle.domain.BundleParticipant
 import com.bunch.bundle.domain.BundleParticipantRepository
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.dto.BundleTextRequest
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.BundleTextRequest
+import com.bunch.bundle.application.BundleService
 import com.bunch.notification.domain.NotificationRepository
 import com.bunch.notification.domain.NotificationType
-import com.bunch.notification.service.CommentReminderWorker
+import com.bunch.notification.infra.CommentReminderWorker
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach

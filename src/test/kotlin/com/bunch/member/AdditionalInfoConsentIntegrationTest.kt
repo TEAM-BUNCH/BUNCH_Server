@@ -9,8 +9,8 @@ import com.bunch.member.domain.MemberConsentRepository
 import com.bunch.member.domain.MemberRepository
 import com.bunch.member.domain.SignupStatus
 import com.bunch.member.domain.TermType
-import com.bunch.member.dto.AdditionalInfoConsentRequest
-import com.bunch.member.service.AdditionalInfoService
+import com.bunch.member.api.dto.AdditionalInfoConsentRequest
+import com.bunch.member.application.AdditionalInfoService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

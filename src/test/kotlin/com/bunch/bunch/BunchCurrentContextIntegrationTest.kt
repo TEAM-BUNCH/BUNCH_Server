@@ -1,6 +1,6 @@
 package com.bunch.bunch
 
-import com.bunch.bunch.service.BunchListService
+import com.bunch.bunch.application.BunchListService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

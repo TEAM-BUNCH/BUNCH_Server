@@ -1,6 +1,5 @@
 package com.bunch.report.domain
 
-import com.bunch.report.dto.CountedContentRow
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository

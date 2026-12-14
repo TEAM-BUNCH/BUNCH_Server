@@ -3,19 +3,19 @@ package com.bunch.bunch
 import com.bunch.bunch.domain.BunchActionOperation
 import com.bunch.bunch.domain.BunchActionRequest
 import com.bunch.bunch.domain.BunchActionRequestRepository
-import com.bunch.bunch.domain.BunchBlock
-import com.bunch.bunch.domain.BunchBlockRepository
-import com.bunch.bunch.domain.BunchFollow
-import com.bunch.bunch.domain.BunchFollowRepository
-import com.bunch.bunch.domain.BunchFollowStatus
+import com.bunch.social.domain.BunchBlock
+import com.bunch.social.domain.BunchBlockRepository
+import com.bunch.social.domain.BunchFollow
+import com.bunch.social.domain.BunchFollowRepository
+import com.bunch.social.domain.BunchFollowStatus
 import com.bunch.bunch.domain.BunchMembershipRepository
-import com.bunch.bunch.domain.BunchProfileReport
-import com.bunch.bunch.domain.BunchProfileReportRepository
-import com.bunch.bunch.domain.BunchReportReason
+import com.bunch.social.domain.BunchProfileReport
+import com.bunch.social.domain.BunchProfileReportRepository
+import com.bunch.social.domain.BunchReportReason
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.MembershipStatus
-import com.bunch.bunch.dto.BunchDeletionRequest
-import com.bunch.bunch.service.BunchDeletionService
+import com.bunch.bunch.api.dto.BunchDeletionRequest
+import com.bunch.bunch.application.BunchDeletionService
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleComment
 import com.bunch.bundle.domain.BundleCommentRepository
@@ -25,26 +25,26 @@ import com.bunch.bundle.domain.BundleParticipant
 import com.bunch.bundle.domain.BundleParticipantRepository
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.service.BundleAccessService
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.service.BundleRealtimeSessionRegistry
-import com.bunch.bundle.service.BundleRealtimeSubscription
+import com.bunch.bundle.application.BundleAccessService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.infra.websocket.BundleRealtimeSessionRegistry
+import com.bunch.bundle.infra.websocket.BundleRealtimeSubscription
 import com.bunch.bunch.domain.Visibility
 import com.bunch.image.domain.ImageAsset
 import com.bunch.image.domain.ImageAssetRepository
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.Notification
 import com.bunch.notification.domain.NotificationRepository
-import com.bunch.notification.domain.push.PushAuthorizationStatus
-import com.bunch.notification.domain.push.PushDevice
-import com.bunch.notification.domain.push.PushDeviceEnvironment
-import com.bunch.notification.domain.push.PushDeviceRepository
-import com.bunch.notification.domain.push.PushJobRepository
-import com.bunch.notification.domain.push.PushJob
-import com.bunch.notification.domain.push.PushJobStatus
-import com.bunch.notification.dto.PushAlert
-import com.bunch.notification.dto.PushAps
-import com.bunch.notification.dto.PushPayload
+import com.bunch.push.domain.PushAuthorizationStatus
+import com.bunch.push.domain.PushDevice
+import com.bunch.push.domain.PushDeviceEnvironment
+import com.bunch.push.domain.PushDeviceRepository
+import com.bunch.push.domain.PushJobRepository
+import com.bunch.push.domain.PushJob
+import com.bunch.push.domain.PushJobStatus
+import com.bunch.push.domain.PushAlert
+import com.bunch.push.domain.PushAps
+import com.bunch.push.domain.PushPayload
 import com.bunch.photo.domain.DateSource
 import com.bunch.photo.domain.Photo
 import com.bunch.photo.domain.PhotoRepository
@@ -245,7 +245,7 @@ class BunchDeletionIntegrationTest : BunchIntegrationSupport() {
                 dedupeKey = "issue-50-existing-notification",
                 title = "기존 알림",
                 body = "삭제 전에 남아 있던 알림",
-                target = com.bunch.notification.dto.NotificationTarget(
+                target = com.bunch.notification.domain.NotificationTarget(
                     kind = com.bunch.notification.domain.NotificationTargetKind.MEMBERS,
                     bunchId = bunch.id
                 ),

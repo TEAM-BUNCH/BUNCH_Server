@@ -1,10 +1,5 @@
 package com.bunch.feed.domain
 
-import com.bunch.feed.dto.RegisteredSpotRow
-import com.bunch.feed.dto.SpotChangeRow
-import com.bunch.feed.dto.SpotContent
-import com.bunch.feed.dto.SpotDraftRow
-import com.bunch.feed.dto.SpotPhoto
 import com.bunch.place.domain.PlaceDetails
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue

@@ -1,7 +1,7 @@
 package com.bunch.member.domain
 
 import com.bunch.bunch.domain.Bunch
-import com.bunch.feed.domain.FeedAccessRepository
+import com.bunch.social.domain.FeedAccessRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
 

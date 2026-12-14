@@ -5,8 +5,8 @@ import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.dto.*
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.*
+import com.bunch.bundle.application.BundleService
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ProfileImageStorage

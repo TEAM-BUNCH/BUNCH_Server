@@ -1,12 +1,12 @@
 package com.bunch.kok
 
 import com.bunch.bunch.BunchIntegrationSupport
-import com.bunch.bunch.dto.FollowDecision
-import com.bunch.bunch.service.BunchPublicService
-import com.bunch.bunch.service.BunchSocialService
+import com.bunch.social.api.dto.FollowDecision
+import com.bunch.bunch.application.BunchPublicService
+import com.bunch.social.application.BunchSocialService
 import com.bunch.global.exception.ErrorCode
-import com.bunch.kok.dto.KokCardResponse
-import com.bunch.kok.service.KokService
+import com.bunch.kok.api.dto.KokCardResponse
+import com.bunch.kok.application.KokService
 import org.assertj.core.api.Assertions.assertThat
 import jakarta.persistence.EntityManagerFactory
 import org.hibernate.SessionFactory

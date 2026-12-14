@@ -5,10 +5,10 @@ import com.bunch.bunch.domain.BunchAccessNoticeReason
 import com.bunch.bunch.domain.BunchMembershipRepository
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.MembershipStatus
-import com.bunch.bunch.service.BunchAccessNoticeRetention
-import com.bunch.bunch.service.BunchAccessNoticeService
-import com.bunch.bunch.service.BunchPublicService
-import com.bunch.bundle.service.BundleAccessService
+import com.bunch.bunch.infra.BunchAccessNoticeRetention
+import com.bunch.bunch.application.BunchAccessNoticeService
+import com.bunch.bunch.application.BunchPublicService
+import com.bunch.bundle.application.BundleAccessService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.exception.BusinessException
 import org.assertj.core.api.Assertions.catchThrowable

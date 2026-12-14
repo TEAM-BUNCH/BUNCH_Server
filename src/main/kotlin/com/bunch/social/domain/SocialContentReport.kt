@@ -1,7 +1,5 @@
 package com.bunch.social.domain
 
-import com.bunch.bunch.domain.BunchReportReason
-import com.bunch.feed.domain.FeedContentKind
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType

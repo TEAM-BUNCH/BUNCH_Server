@@ -2,9 +2,9 @@ package com.bunch.bundle
 
 import com.bunch.bundle.domain.BundleActivityType
 import com.bunch.bundle.domain.BundleEventType
-import com.bunch.bundle.dto.*
-import com.bunch.bundle.controller.BundleSocketErrorHandler
-import com.bunch.bundle.service.BundleRealtimeDestinations
+import com.bunch.bundle.api.dto.*
+import com.bunch.bundle.infra.websocket.BundleSocketErrorHandler
+import com.bunch.bundle.infra.websocket.BundleRealtimeDestinations
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.fasterxml.jackson.databind.JsonNode

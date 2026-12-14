@@ -3,11 +3,11 @@ package com.bunch.kok
 import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bundle.domain.BundleRepository
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.dto.BundleLocationInput
-import com.bunch.bundle.dto.CreateBundleRequest
-import com.bunch.bundle.service.BundleLocationService
-import com.bunch.bundle.service.BundleService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.BundleLocationInput
+import com.bunch.bundle.api.dto.CreateBundleRequest
+import com.bunch.bundle.application.BundleLocationService
+import com.bunch.bundle.application.BundleService
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
 import com.fasterxml.jackson.databind.JsonNode

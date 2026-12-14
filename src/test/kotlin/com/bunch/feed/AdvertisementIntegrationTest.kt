@@ -2,11 +2,11 @@ package com.bunch.feed
 
 import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.feed.domain.AdvertisementRepository
-import com.bunch.feed.service.AdvertisementService
+import com.bunch.feed.application.AdvertisementService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
-import com.bunch.kok.service.KokService
+import com.bunch.kok.application.KokService
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy

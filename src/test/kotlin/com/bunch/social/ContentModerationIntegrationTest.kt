@@ -1,19 +1,19 @@
 package com.bunch.social
 
 import com.bunch.bunch.BunchIntegrationSupport
-import com.bunch.bunch.domain.BunchReportReason
+import com.bunch.social.domain.BunchReportReason
 import com.bunch.bundle.domain.BundleEventType
-import com.bunch.bundle.dto.BundleChangedEvent
-import com.bunch.bundle.service.BundleService
-import com.bunch.feed.service.FeedAccessService
+import com.bunch.bundle.api.dto.BundleChangedEvent
+import com.bunch.bundle.application.BundleService
+import com.bunch.social.application.FeedAccessService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ProfileImageStorage
 import com.bunch.image.domain.ImageAsset
 import com.bunch.image.domain.ImageAssetRepository
-import com.bunch.social.dto.CreateSocialCommentRequest
-import com.bunch.social.dto.SocialContentReportRequest
-import com.bunch.social.service.SocialCommentService
-import com.bunch.social.service.SocialContentReportService
+import com.bunch.social.api.dto.CreateSocialCommentRequest
+import com.bunch.social.api.dto.SocialContentReportRequest
+import com.bunch.social.application.SocialCommentService
+import com.bunch.social.application.SocialContentReportService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

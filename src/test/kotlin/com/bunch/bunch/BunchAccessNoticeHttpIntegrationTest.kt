@@ -4,7 +4,7 @@ import com.bunch.bunch.domain.BunchAccessNoticeRepository
 import com.bunch.bunch.domain.BunchMembershipRepository
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.MembershipStatus
-import com.bunch.bunch.service.BunchAccessNoticeService
+import com.bunch.bunch.application.BunchAccessNoticeService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider

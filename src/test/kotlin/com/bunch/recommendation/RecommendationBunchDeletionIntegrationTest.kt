@@ -2,8 +2,8 @@ package com.bunch.recommendation
 
 import com.bunch.bunch.domain.BunchMembershipRepository
 import com.bunch.bunch.domain.BunchRepository
-import com.bunch.bunch.dto.BunchDeletionRequest
-import com.bunch.bunch.service.BunchDeletionService
+import com.bunch.bunch.api.dto.BunchDeletionRequest
+import com.bunch.bunch.application.BunchDeletionService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired

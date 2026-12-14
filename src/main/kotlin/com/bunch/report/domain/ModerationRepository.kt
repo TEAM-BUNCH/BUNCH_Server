@@ -1,7 +1,6 @@
 package com.bunch.report.domain
 
-import com.bunch.bunch.domain.BunchReportReason
-import com.bunch.report.dto.ModerationEntry
+import com.bunch.social.domain.BunchReportReason
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository

@@ -148,3 +148,83 @@ iPhone15,2
 - `ImageUploadLimiter`는 사진 `inspect`·upload와 프로필 정제·PUT를 합쳐 프로세스 전체 2개 permit으로
   제한한다. 따라서 애플리케이션이 보유하는 업로드 바이트는 최대 60MiB이며, 동시 요청 수를 별도 설정값으로
   약속하지 않는다. 가입 fingerprint의 기존 5MiB 읽기는 이 경계 전에 발생할 수 있다.
+
+## Presigned URL 직접 업로드 (신규 권장 경로)
+
+구버전 앱 호환을 위해 위 `POST /api/v1/bunches/{bunchId}/photos` (`multipart/form-data`)는 유지하고,
+신버전 앱은 아래 3단계 비동기 업로드 경로를 사용한다.
+
+### 1. Presigned PUT 발급 (`POST /api/v1/bunches/{bunchId}/photos/presign`)
+
+`Content-Type: application/json`. 사진 1장마다 호출한다.
+
+| 필드 | 형식 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `uploadBatchId` | UUID | O | 기존 multipart와 동일 |
+| `contentType` | String | O | `image/jpeg`만 허용 |
+| `contentLength` | Long | O | 줄인 JPEG의 정확한 바이트 크기 (`1` ~ `31,457,280`) |
+| `fileHash` | 소문자 hex 64자 | 선택 | 줄인 JPEG의 SHA-256. 보내면 선중복 판별 및 R2 `x-amz-checksum-sha256` 무결성 검증에 사용한다 |
+| `capturedDate`, `capturedTime`, `originalFileHash`, `capturedUtcOffset`, `sourceType`, `capturedMillis`, `deviceModel` | 기존과 동일 | 선택 | 기존 multipart 폼 필드와 동일한 형식·검증 규칙 적용 |
+
+- **신규 업로드 응답** (`status = PRESIGNED`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "status": "PRESIGNED",
+    "uploadId": "c1f8a2f2-4a2e-4f1b-9c3d-1f4e5d6a7b8c",
+    "presignedUrl": "https://...r2.cloudflarestorage.com/.../staging/photos/...jpg?...",
+    "headers": {
+      "Content-Type": "image/jpeg",
+      "Content-Length": "123456",
+      "x-amz-checksum-sha256": "..."
+    },
+    "expiresAt": "2026-12-11T00:10:00Z",
+    "photoId": null,
+    "result": null
+  },
+  "error": null
+}
+```
+
+- **선중복 단축 응답** (`fileHash`가 같은 번치에 이미 존재할 때, R2 PUT 및 `complete` 생략):
+  - `status`: `"READY"`, `photoId`: 기존 사진 ID, `result`: `"MERGED"` 또는 `"ALREADY_UPLOADED"` (`uploadId`, `presignedUrl`, `headers`, `expiresAt`는 `null`)
+
+### 2. R2 직접 업로드 (`PUT <presignedUrl>`)
+
+- **주의**: 앱의 공통 API 인터셉터가 붙이는 `Authorization: Bearer <access-jwt>` 헤더를 **반드시 제거**한 별도 HTTP 클라이언트로 전송한다. (추가 헤더가 붙으면 R2 SigV4 서명이 깨져 `403`이 반환된다.)
+- `presign` 응답의 `headers` 맵을 값 변경 없이 그대로 포함해 바이트를 `PUT`한다.
+- URL 만료(`expiresAt`, 기본 10분)로 `403`이 반환되면 `presign`부터 다시 발급받는다(`uploadBatchId`·`originalFileHash` 유지).
+
+### 3. 업로드 완료 통보 (`POST /api/v1/bunches/{bunchId}/photos/complete`)
+
+요청: `{ "uploadId": "<UUID>" }`
+
+- 서버는 세션 소유권·만료 여부를 확인하고 R2 `HEAD`로 실제 파일 존재 및 `Content-Length`/`Content-Type` 일치를 검증한 뒤, 백그라운드 변환·분석 잡(`AsyncJob`)을 등록하고 즉시 응답한다.
+- 이미 `PROCESSING`·`READY`·`FAILED` 상태이면 같은 상태를 멱등 반환한다(R2 PUT을 다시 하지 말고 `complete`만 재시도).
+- 응답:
+
+```json
+{
+  "success": true,
+  "data": {
+    "uploadId": "c1f8a2f2-4a2e-4f1b-9c3d-1f4e5d6a7b8c",
+    "status": "PROCESSING",
+    "photoId": null,
+    "result": null,
+    "errorCode": null
+  },
+  "error": null
+}
+```
+
+### 4. 처리 상태 조회 (`GET .../uploads/{uploadId}`, `GET .../uploads?ids=...`)
+
+- 단건: `GET /api/v1/bunches/{bunchId}/photos/uploads/{uploadId}`
+- 다건(최대 50개): `GET /api/v1/bunches/{bunchId}/photos/uploads?ids=uuid1,uuid2,...` (요청 순서대로 본인의 세션만 반환)
+- `status` 값:
+  - `PRESIGNED`: R2 PUT 대기 중
+  - `PROCESSING`: 백그라운드 검증·WebP 변환 중
+  - `READY`: 저장 완료 (`photoId`, `result`: `STORED` / `MERGED` / `ALREADY_UPLOADED` 포함)
+  - `FAILED`: 실패 (`errorCode`: `COMMON_001` 등 재시도 불가, `PHOTO_007`이면 재시도 가능)

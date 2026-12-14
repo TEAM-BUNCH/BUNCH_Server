@@ -1,6 +1,5 @@
 package com.bunch.social.domain
 
-import com.bunch.feed.domain.FeedAccessRepository
 import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository

@@ -15,9 +15,9 @@ import com.bunch.photo.domain.Photo
 import com.bunch.photo.domain.PhotoRepository
 import com.bunch.photo.domain.PhotoUploader
 import com.bunch.photo.domain.PhotoUploaderRepository
-import com.bunch.photo.service.PhotoChangedEvent
-import com.bunch.bunch.dto.BunchRemovalRequest
-import com.bunch.bunch.service.BunchMembershipExitService
+import com.bunch.photo.application.PhotoChangedEvent
+import com.bunch.bunch.api.dto.BunchRemovalRequest
+import com.bunch.bunch.application.BunchMembershipExitService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

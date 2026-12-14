@@ -1,8 +1,6 @@
 package com.bunch.bunch.domain
 
 import com.bunch.bundle.domain.Bundle
-import com.bunch.bunch.dto.BunchPublicBundleCover
-import com.bunch.bunch.domain.PublicBundlePhotoRow
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
 import org.springframework.data.repository.query.Param
@@ -10,7 +8,7 @@ import org.springframework.data.repository.query.Param
 interface BunchPublicRepository : Repository<Bundle, Long> {
     @Query(
         """
-        select new com.bunch.bunch.dto.BunchPublicBundleCover(photo.bundleId, asset.objectKey)
+        select new com.bunch.bunch.domain.BunchPublicBundleCover(photo.bundleId, asset.objectKey)
         from BundlePhoto photo
         join photo.imageAsset asset
         where photo.bundleId in :bundleIds

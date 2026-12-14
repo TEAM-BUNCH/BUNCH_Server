@@ -1,7 +1,7 @@
 package com.bunch.global.security
 
 import com.bunch.global.redis.RefreshTokenRepository
-import com.bunch.member.service.MemberSuspensionGuard
+import com.bunch.member.application.MemberSuspensionGuard
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.SignatureAlgorithm
 import io.jsonwebtoken.security.Keys

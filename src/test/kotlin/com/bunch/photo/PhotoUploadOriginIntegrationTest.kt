@@ -3,7 +3,7 @@ package com.bunch.photo
 import com.bunch.photo.domain.PhotoSourceType.CAMERA
 import com.bunch.photo.domain.PhotoSourceType.SAVED
 import com.bunch.photo.domain.PhotoSourceType.SCREENSHOT
-import com.bunch.photo.service.PhotoUploadKind
+import com.bunch.photo.domain.PhotoUploadKind
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test

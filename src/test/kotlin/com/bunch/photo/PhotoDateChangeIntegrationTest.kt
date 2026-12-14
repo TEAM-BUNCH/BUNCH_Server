@@ -3,7 +3,7 @@ package com.bunch.photo
 import com.bunch.bunch.domain.MembershipRole
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ProfileImageStorage
-import com.bunch.photo.service.PhotoChangedEvent
+import com.bunch.photo.application.PhotoChangedEvent
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

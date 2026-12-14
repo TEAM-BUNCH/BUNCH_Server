@@ -1,9 +1,9 @@
 package com.bunch.bunch
 
 import com.bunch.bunch.domain.*
-import com.bunch.bunch.dto.*
-import com.bunch.bunch.service.BunchService
-import com.bunch.bunch.service.InvitationService
+import com.bunch.bunch.api.dto.*
+import com.bunch.bunch.application.BunchService
+import com.bunch.bunch.application.InvitationService
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.member.domain.Member

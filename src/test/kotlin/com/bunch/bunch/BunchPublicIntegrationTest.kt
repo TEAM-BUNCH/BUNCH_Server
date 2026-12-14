@@ -1,7 +1,7 @@
 package com.bunch.bunch
 
-import com.bunch.bunch.dto.FollowDecision
-import com.bunch.bunch.service.BunchSocialService
+import com.bunch.social.api.dto.FollowDecision
+import com.bunch.social.application.BunchSocialService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider

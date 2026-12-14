@@ -120,6 +120,25 @@ class PhotoImageStorageTest {
         assertRejected(PhotoImageRejection.LOCATION_METADATA, file(withSegmentAfterScan(valid, 0xe1, xmpWithGps())))
     }
 
+    @Test
+    fun `inspects raw bytes with the same rules as multipart files`() {
+        val source = jpeg(120, 80)
+        val image = storage.inspectBytes(source)
+        assertArrayEquals(source, image.bytes)
+        assertEquals(120, image.width)
+        assertEquals(80, image.height)
+
+        val gpsError = assertThrows(PhotoImageRejectedException::class.java) {
+            storage.inspectBytes(withSegment(source, 0xe1, gpsExif()))
+        }
+        assertEquals(PhotoImageRejection.LOCATION_METADATA, gpsError.reason)
+
+        val sizeError = assertThrows(PhotoImageRejectedException::class.java) {
+            storage.inspectBytes(jpeg(4097, 1))
+        }
+        assertEquals(PhotoImageRejection.RESOLUTION_EXCEEDED, sizeError.reason)
+    }
+
     private fun assertRejected(reason: PhotoImageRejection, file: MockMultipartFile) {
         val error = assertThrows(PhotoImageRejectedException::class.java) { storage.inspect(file) }
         assertEquals(reason, error.reason)

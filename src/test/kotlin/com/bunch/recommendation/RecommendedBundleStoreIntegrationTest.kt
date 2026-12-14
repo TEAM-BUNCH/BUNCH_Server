@@ -15,7 +15,7 @@ import com.bunch.recommendation.domain.combination.PhotoRole
 import com.bunch.recommendation.domain.combination.RecoBundle
 import com.bunch.recommendation.domain.combination.RecoPhoto
 import com.bunch.recommendation.domain.combination.RuleTrace
-import com.bunch.recommendation.service.RecommendedBundleStore
+import com.bunch.recommendation.application.RecommendedBundleStore
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

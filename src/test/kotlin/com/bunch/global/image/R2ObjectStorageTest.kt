@@ -262,7 +262,69 @@ class R2ObjectStorageTest {
         val storage = R2ObjectStorage()
         assertThrows(Exception::class.java) { storage.sign("photos/42/original.jpg") }
         assertDoesNotThrow { storage.deleteImage("photos/42/original.jpg") }
+        assertDoesNotThrow { storage.deleteStaging("staging/photos/42.jpg") }
         storage.close()
+    }
+
+    @Test
+    fun `staging keys are isolated from permanent image keys`() {
+        val id = java.util.UUID.randomUUID()
+        val stagingKey = ImageObjectKeys.stagingPhoto(id)
+        assertEquals("staging/photos/$id.jpg", stagingKey)
+        assertDoesNotThrow { ImageObjectKeys.requireStaging(stagingKey) }
+        assertThrows(IllegalArgumentException::class.java) { ImageObjectKeys.requireImage(stagingKey) }
+        assertThrows(IllegalArgumentException::class.java) { ImageObjectKeys.requireStaging("photos/$id/original.webp") }
+        assertThrows(IllegalArgumentException::class.java) { ImageObjectKeys.requireStaging("staging/photos/../x.jpg") }
+    }
+
+    @Test
+    fun `signPut signs content headers checksum and round-trips through R2 stub`() {
+        R2TestServer().use { stub ->
+            val key = ImageObjectKeys.stagingPhoto(java.util.UUID.randomUUID())
+            val payload = jpeg()
+            val sha256Base64 = java.util.Base64.getEncoder().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(payload)
+            )
+            val presigned = stub.storage.signPut(
+                key = key,
+                contentLength = payload.size.toLong(),
+                sha256Base64 = sha256Base64,
+                expiresIn = Duration.ofMinutes(10)
+            )
+            val uri = URI(presigned.url)
+            assertEquals("/bunch-test/$key", uri.path)
+            assertEquals("600", parameter(uri, "X-Amz-Expires"))
+            val signedHeaders = parameter(uri, "X-Amz-SignedHeaders")
+            assertTrue(signedHeaders.contains("content-length"))
+            assertTrue(signedHeaders.contains("content-type"))
+            assertTrue(signedHeaders.contains("x-amz-checksum-sha256"))
+            assertEquals("image/jpeg", presigned.headers["Content-Type"])
+            assertEquals(payload.size.toString(), presigned.headers["Content-Length"])
+            assertEquals(sha256Base64, presigned.headers["x-amz-checksum-sha256"])
+
+            // Java HttpClient treats Content-Length as a restricted header and sets it from BodyPublishers.
+            val client = java.net.http.HttpClient.newHttpClient()
+            val putRequest = java.net.http.HttpRequest.newBuilder(uri)
+                .apply {
+                    presigned.headers.forEach { (name, value) ->
+                        if (!name.equals("Content-Length", ignoreCase = true)) header(name, value)
+                    }
+                }
+                .PUT(java.net.http.HttpRequest.BodyPublishers.ofByteArray(payload))
+                .build()
+            val putResponse = client.send(putRequest, java.net.http.HttpResponse.BodyHandlers.discarding())
+            assertEquals(200, putResponse.statusCode())
+
+            val head = stub.storage.headStaging(key)
+            assertNotNull(head)
+            assertEquals(payload.size.toLong(), head!!.contentLength)
+            assertEquals("image/jpeg", head.contentType)
+            assertArrayEquals(payload, stub.storage.getStagingBytes(key, 1024 * 1024))
+
+            stub.storage.deleteStaging(key)
+            assertNull(stub.storage.headStaging(key))
+            assertNull(stub.storage.getStagingBytes(key, 1024 * 1024))
+        }
     }
 
     private fun signedAt(key: String, time: String, bucket: String = "bunch-test"): URI {

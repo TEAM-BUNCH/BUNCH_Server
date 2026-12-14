@@ -1,6 +1,5 @@
 package com.bunch.notification.domain
 
-import com.bunch.notification.dto.NotificationTarget
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType

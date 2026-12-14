@@ -1,7 +1,7 @@
 package com.bunch.recommendation
 
 import com.bunch.photo.PhotoHttpTestSupport
-import com.bunch.recommendation.service.RecommendationService
+import com.bunch.recommendation.application.RecommendationService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.springframework.beans.factory.annotation.Autowired

@@ -2,8 +2,8 @@ package com.bunch.recommendation
 
 import com.bunch.recommendation.domain.RecommendedBundleQueueRepository
 import com.bunch.recommendation.domain.RecommendedBundleRepository
-import com.bunch.recommendation.service.RecommendedBundleBackfill
-import com.bunch.recommendation.service.RecommendedBundleScheduler
+import com.bunch.recommendation.application.RecommendedBundleBackfill
+import com.bunch.recommendation.infra.RecommendedBundleScheduler
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

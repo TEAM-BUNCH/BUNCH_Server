@@ -1,20 +1,20 @@
 package com.bunch.notification
 
 import com.bunch.bunch.BunchIntegrationSupport
-import com.bunch.bunch.service.BunchAccessNoticeService
+import com.bunch.bunch.application.BunchAccessNoticeService
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.feed.service.FeedAccessService
+import com.bunch.social.application.FeedAccessService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.notification.domain.Notification
 import com.bunch.notification.domain.NotificationRepository
 import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
-import com.bunch.notification.dto.NotificationTarget
-import com.bunch.notification.service.NotificationService
-import com.bunch.notification.service.PublishedNotificationAccess
+import com.bunch.notification.domain.NotificationTarget
+import com.bunch.notification.application.NotificationService
+import com.bunch.notification.application.PublishedNotificationAccess
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test

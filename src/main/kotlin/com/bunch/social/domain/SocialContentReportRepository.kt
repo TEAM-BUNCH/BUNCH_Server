@@ -1,6 +1,5 @@
 package com.bunch.social.domain
 
-import com.bunch.feed.domain.FeedContentKind
 import org.springframework.data.jpa.repository.JpaRepository
 import java.time.Instant
 

@@ -3,7 +3,7 @@ package com.bunch.photo
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.PhotoImage
-import com.bunch.photo.service.PhotoUploadKind
+import com.bunch.photo.domain.PhotoUploadKind
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test

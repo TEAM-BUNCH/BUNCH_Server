@@ -1,16 +1,16 @@
 package com.bunch.bunch
 
 import com.bunch.bunch.domain.Visibility
-import com.bunch.bunch.dto.BunchSuspensionNotice
-import com.bunch.bunch.service.BunchHomeService
+import com.bunch.bunch.api.dto.BunchSuspensionNotice
+import com.bunch.bunch.application.BunchHomeService
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.dto.CreateBundleRequest
-import com.bunch.bundle.dto.PublishBundleRequest
-import com.bunch.bundle.service.BundleService
-import com.bunch.feed.service.FeedAccessService
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.CreateBundleRequest
+import com.bunch.bundle.api.dto.PublishBundleRequest
+import com.bunch.bundle.application.BundleService
+import com.bunch.social.application.FeedAccessService
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import org.assertj.core.api.Assertions.assertThat

@@ -3,8 +3,6 @@ package com.bunch.global.security
 import com.bunch.global.common.ApiResponse
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
-import com.bunch.member.dto.MemberSuspensionNotice
-import com.bunch.member.service.MemberSuspensionGuard
 import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
@@ -20,7 +18,7 @@ class JwtAuthenticationFilter(
     private val tokenProvider: TokenProvider,
     private val sessions: RefreshTokenRepository,
     private val objectMapper: ObjectMapper,
-    private val suspensions: MemberSuspensionGuard
+    private val suspensions: MemberSuspensionCheck
 ) : OncePerRequestFilter() {
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -53,7 +51,7 @@ class JwtAuthenticationFilter(
                 ).sessionId
                 val memberId = authentication.principal.toString().toLong()
                 val active: Boolean
-                val suspension: MemberSuspensionNotice?
+                val suspension: Any?
                 try {
                     active = sessions.isActive(sessionId, memberId)
                     suspension = if (active && !passesSuspension(request)) suspensions.active(memberId) else null

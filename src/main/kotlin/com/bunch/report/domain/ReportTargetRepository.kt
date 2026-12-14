@@ -1,12 +1,5 @@
 package com.bunch.report.domain
 
-import com.bunch.report.dto.BunchTargetRow
-import com.bunch.report.dto.BundleLineRow
-import com.bunch.report.dto.BundleTargetRow
-import com.bunch.report.dto.CommentRow
-import com.bunch.report.dto.SnapshotMember
-import com.bunch.report.dto.StoredSnapshot
-import com.bunch.report.dto.WriterRow
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository

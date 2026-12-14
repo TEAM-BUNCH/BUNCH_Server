@@ -42,4 +42,12 @@ interface BunchRepository : JpaRepository<Bunch, Long> {
         characterType: String,
         now: Instant
     ): Int
+
+    @Query("select b.id as id, b.name as name from Bunch b where b.id in :ids")
+    fun findNamesByIdIn(ids: Collection<Long>): List<BunchName>
+
+    interface BunchName {
+        val id: Long
+        val name: String
+    }
 }

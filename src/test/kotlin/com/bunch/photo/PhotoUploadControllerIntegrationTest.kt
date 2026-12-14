@@ -5,7 +5,7 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.PhotoImageStorage
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
-import com.bunch.photo.service.PhotoUploadLimits
+import com.bunch.photo.application.PhotoUploadLimits
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach

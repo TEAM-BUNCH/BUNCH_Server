@@ -14,8 +14,8 @@ import com.bunch.photo.domain.PhotoRepository
 import com.bunch.photo.domain.PhotoUploader
 import com.bunch.photo.domain.PhotoUploaderRepository
 import com.bunch.photo.domain.ProcessingStatus
-import com.bunch.photo.service.PhotoFinalDeletionCallback
-import com.bunch.photo.service.PhotoService
+import com.bunch.photo.application.PhotoFinalDeletionCallback
+import com.bunch.photo.application.PhotoService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

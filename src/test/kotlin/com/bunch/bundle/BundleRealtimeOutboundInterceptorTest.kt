@@ -1,12 +1,12 @@
 package com.bunch.bundle
 
 import com.bunch.bundle.domain.Bundle
-import com.bunch.bundle.dto.BundleActor
-import com.bunch.bundle.service.BundleAccessService
-import com.bunch.bundle.service.BundleRealtimeDestinations
-import com.bunch.bundle.service.BundleRealtimeOutboundInterceptor
-import com.bunch.bundle.service.BundleRealtimeSessionRegistry
-import com.bunch.bundle.service.BundleRealtimeSubscription
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.application.BundleAccessService
+import com.bunch.bundle.infra.websocket.BundleRealtimeDestinations
+import com.bunch.bundle.infra.websocket.BundleRealtimeOutboundInterceptor
+import com.bunch.bundle.infra.websocket.BundleRealtimeSessionRegistry
+import com.bunch.bundle.infra.websocket.BundleRealtimeSubscription
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository

@@ -1,6 +1,6 @@
 package com.bunch.photo
 
-import com.bunch.photo.service.PhotoUploadLimits
+import com.bunch.photo.application.PhotoUploadLimits
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties

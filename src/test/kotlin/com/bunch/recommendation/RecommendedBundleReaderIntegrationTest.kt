@@ -2,17 +2,17 @@ package com.bunch.recommendation
 
 import com.bunch.global.exception.BusinessException
 import com.bunch.photo.PhotoHttpTestSupport
-import com.bunch.photo.service.PhotoChangedEvent
+import com.bunch.photo.application.PhotoChangedEvent
 import com.bunch.recommendation.combination.CombinerTestSupport.CLOCK
 import com.bunch.recommendation.combination.CombinerTestSupport.shot
 import com.bunch.recommendation.domain.RecommendedBundleRepository
 import com.bunch.recommendation.domain.combination.ActivityCode
 import com.bunch.recommendation.domain.combination.BundleCombiner
 import com.bunch.recommendation.domain.combination.RecoPhoto
-import com.bunch.recommendation.service.RecommendationScheduler
-import com.bunch.recommendation.service.RecommendationService
-import com.bunch.recommendation.service.RecommendedBundleReader
-import com.bunch.recommendation.service.RecommendedBundleStore
+import com.bunch.recommendation.infra.RecommendationScheduler
+import com.bunch.recommendation.application.RecommendationService
+import com.bunch.recommendation.application.RecommendedBundleReader
+import com.bunch.recommendation.application.RecommendedBundleStore
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

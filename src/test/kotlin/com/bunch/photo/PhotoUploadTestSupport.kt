@@ -5,8 +5,8 @@ import com.bunch.global.image.PhotoImage
 import com.bunch.global.image.PhotoImageStorage
 import com.bunch.global.image.StoredImage
 import com.bunch.photo.domain.PhotoSourceType
-import com.bunch.photo.service.PhotoService
-import com.bunch.photo.service.PhotoUploadCommand
+import com.bunch.photo.application.PhotoService
+import com.bunch.photo.application.PhotoUploadCommand
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.mockito.ArgumentMatchers

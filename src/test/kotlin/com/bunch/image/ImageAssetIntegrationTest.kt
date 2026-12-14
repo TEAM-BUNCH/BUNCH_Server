@@ -8,7 +8,7 @@ import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.global.image.ProfileImageStorage
 import com.bunch.image.domain.ImageAsset
 import com.bunch.image.domain.ImageAssetRepository
-import com.bunch.image.service.ImageAssetService
+import com.bunch.image.application.ImageAssetService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

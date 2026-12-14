@@ -2,7 +2,7 @@ package com.bunch.bunch
 
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.BunchMembershipRepository
-import com.bunch.bunch.service.BunchService
+import com.bunch.bunch.application.BunchService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageUrls
 import com.bunch.global.image.ProfileImageStorage
@@ -10,7 +10,7 @@ import com.bunch.global.image.R2TestServer
 import com.bunch.global.profanity.ProfanityFilter
 import com.bunch.image.domain.ImageAsset
 import com.bunch.image.domain.ImageAssetRepository
-import com.bunch.image.service.ImageAssetService
+import com.bunch.image.application.ImageAssetService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach

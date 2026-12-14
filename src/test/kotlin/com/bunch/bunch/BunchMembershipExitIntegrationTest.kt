@@ -6,11 +6,11 @@ import com.bunch.bunch.domain.BunchMembership
 import com.bunch.bunch.domain.BunchMembershipRepository
 import com.bunch.bunch.domain.MembershipRole
 import com.bunch.bunch.domain.MembershipStatus
-import com.bunch.bunch.dto.BunchMembershipExitRequest
-import com.bunch.bunch.dto.BunchRemovalRequest
-import com.bunch.bunch.service.BunchMembershipExitService
-import com.bunch.bunch.service.BunchMembershipManagementService
-import com.bunch.bunch.dto.OwnerTransferRequest
+import com.bunch.bunch.api.dto.BunchMembershipExitRequest
+import com.bunch.bunch.api.dto.BunchRemovalRequest
+import com.bunch.bunch.application.BunchMembershipExitService
+import com.bunch.bunch.application.BunchMembershipManagementService
+import com.bunch.bunch.api.dto.OwnerTransferRequest
 import com.bunch.global.exception.ErrorCode
 import com.bunch.notification.domain.NotificationRepository
 import com.bunch.notification.domain.NotificationType

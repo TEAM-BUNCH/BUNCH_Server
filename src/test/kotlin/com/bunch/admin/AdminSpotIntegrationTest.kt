@@ -1,14 +1,9 @@
 package com.bunch.admin
 
-import com.bunch.admin.domain.AdminAccount
-import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.feed.domain.SpotPeriod
-import com.bunch.feed.service.AdvertisementService
+import com.bunch.feed.application.AdvertisementService
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.R2ObjectStorage
-import com.bunch.global.redis.AdminSessionRedisRepository
-import com.bunch.global.security.AdminTokens
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
@@ -19,7 +14,6 @@ import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.ActiveProfiles
@@ -33,13 +27,12 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
-import java.util.UUID
 import javax.imageio.ImageIO
 
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AdminSpotIntegrationTest : BunchIntegrationSupport() {
+class AdminSpotIntegrationTest : AdminIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
 
@@ -47,19 +40,11 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
     private lateinit var mapper: ObjectMapper
 
     @Autowired
-    private lateinit var accounts: AdminAccountRepository
-
-    @Autowired
-    private lateinit var sessions: AdminSessionRedisRepository
-
-    @Autowired
     private lateinit var advertisements: AdvertisementService
 
     @MockitoBean
     private lateinit var objects: R2ObjectStorage
 
-    private var admin: AdminAccount? = null
-    private var token: String? = null
     private val today: LocalDate get() = SpotPeriod.today(Instant.now())
 
     @BeforeEach
@@ -72,8 +57,6 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
         jdbc.update("DELETE FROM spot_drafts")
         jdbc.update("DELETE FROM feed_advertisements")
         jdbc.update("DELETE FROM image_assets WHERE object_key LIKE 'spots/%'")
-        token?.let { sessions.delete(AdminTokens.hash(it)) }
-        admin?.let(accounts::delete)
     }
 
     @Test
@@ -249,7 +232,7 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
         mvc.perform(multipart("/api/v1/admin/spots").file(part(form())).file(photo()))
             .andExpect(status().isUnauthorized)
         mvc.perform(get("/api/v1/admin/spots/1")).andExpect(status().isUnauthorized)
-        mvc.perform(get("/api/v1/admin/spots/999999999").header(HttpHeaders.AUTHORIZATION, bearer()))
+        mvc.perform(get("/api/v1/admin/spots/999999999").cookie(adminCookie()))
             .andExpect(status().isNotFound)
         update(999999999, form(), photo()).andExpect(status().isNotFound)
         assertThat(uploads()).isZero()
@@ -297,7 +280,7 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
     ): ResultActions {
         val request = multipart(method, path).file(part(form))
         photo?.let { request.file(it) }
-        return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer()))
+        return mvc.perform(request.cookie(adminCookie()))
     }
 
     private fun created(
@@ -312,7 +295,7 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
     ): JsonNode = data(update(id, form, photo))
 
     private fun read(id: Long): JsonNode =
-        data(mvc.perform(get("/api/v1/admin/spots/$id").header(HttpHeaders.AUTHORIZATION, bearer())))
+        data(mvc.perform(get("/api/v1/admin/spots/$id").cookie(adminCookie())))
 
     private fun data(result: ResultActions): JsonNode {
         val response = result.andExpect(status().isOk).andReturn().response
@@ -351,16 +334,4 @@ class AdminSpotIntegrationTest : BunchIntegrationSupport() {
 
     private fun calls(name: String): Int =
         Mockito.mockingDetails(objects).invocations.count { it.method.name == name }
-
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
-        val account = accounts.saveAndFlush(
-            AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
-        )
-        val created = AdminTokens.generate()
-        sessions.create(AdminTokens.hash(created), account.id)
-        admin = account
-        token = created
-        return "Bearer $created"
-    }
 }

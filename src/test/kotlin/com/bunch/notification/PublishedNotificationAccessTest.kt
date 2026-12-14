@@ -1,15 +1,15 @@
 package com.bunch.notification
 
-import com.bunch.bunch.service.BunchAccessNoticeService
-import com.bunch.feed.domain.FeedAccessRepository
-import com.bunch.feed.dto.FeedViewer
-import com.bunch.feed.service.FeedAccessService
+import com.bunch.bunch.application.BunchAccessNoticeService
+import com.bunch.social.domain.FeedAccessRepository
+import com.bunch.social.application.FeedViewer
+import com.bunch.social.application.FeedAccessService
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.social.domain.SocialCommentRepository
-import com.bunch.notification.dto.NotificationTarget
-import com.bunch.notification.service.PublishedNotificationAccess
+import com.bunch.notification.domain.NotificationTarget
+import com.bunch.notification.application.PublishedNotificationAccess
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doThrow

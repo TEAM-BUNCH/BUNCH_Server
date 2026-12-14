@@ -1,6 +1,5 @@
 package com.bunch.member.domain
 
-import com.bunch.member.dto.MemberSuspensionNotice
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository
