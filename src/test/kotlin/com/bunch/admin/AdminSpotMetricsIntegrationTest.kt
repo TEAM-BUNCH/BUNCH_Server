@@ -1,20 +1,13 @@
 package com.bunch.admin
 
-import com.bunch.admin.domain.AdminAccount
-import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.feed.domain.SpotPeriod
 import com.bunch.feed.application.AdvertisementService
 import com.bunch.feed.infra.SpotMetricsScheduler
-import com.bunch.global.redis.AdminSessionRedisRepository
 import com.bunch.global.redis.RefreshTokenRepository
-import com.bunch.global.security.AdminSessionCookie
-import com.bunch.global.security.AdminTokens
 import com.bunch.global.security.TokenProvider
 import com.bunch.kok.application.KokService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -38,18 +31,12 @@ import java.util.UUID
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
+class AdminSpotMetricsIntegrationTest : AdminIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
 
     @Autowired
     private lateinit var mapper: ObjectMapper
-
-    @Autowired
-    private lateinit var accounts: AdminAccountRepository
-
-    @Autowired
-    private lateinit var adminSessions: AdminSessionRedisRepository
 
     @Autowired
     private lateinit var tokens: TokenProvider
@@ -66,8 +53,6 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var scheduler: SpotMetricsScheduler
 
-    private var admin: AdminAccount? = null
-    private var adminToken: String? = null
     private val ownSessions = mutableListOf<Pair<String, Long>>()
     private val today: LocalDate get() = SpotPeriod.today(Instant.now())
 
@@ -84,8 +69,6 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
         jdbc.update("DELETE FROM feed_advertisements")
         ownSessions.forEach { (sessionId, memberId) -> sessions.delete(sessionId, memberId) }
         ownSessions.clear()
-        adminToken?.let { adminSessions.delete(AdminTokens.hash(it)) }
-        admin?.let(accounts::delete)
     }
 
     @Test
@@ -284,17 +267,5 @@ class AdminSpotMetricsIntegrationTest : BunchIntegrationSupport() {
         sessions.save(sessionId, memberId, pair.refreshToken, tokens.getRefreshTokenValiditySeconds())
         ownSessions.add(sessionId to memberId)
         return "Bearer ${pair.accessToken}"
-    }
-
-    private fun adminCookie(): Cookie {
-        adminToken?.let { return Cookie(AdminSessionCookie.NAME, it) }
-        val account = accounts.saveAndFlush(
-            AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
-        )
-        val created = AdminTokens.generate()
-        adminSessions.create(AdminTokens.hash(created), account.id)
-        admin = account
-        adminToken = created
-        return Cookie(AdminSessionCookie.NAME, created)
     }
 }
