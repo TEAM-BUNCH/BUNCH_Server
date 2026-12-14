@@ -197,6 +197,7 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
 | `BUNCH_INVITATION_BASE_URL` | 공개 웹 · 앱에 연결할 초대 URL 접두사 (로컬 기본 `http://localhost:3000/invite`) |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | 초기 BUNCH Admin 계정 생성용 (둘 다 설정 시 기동 시 생성, [Admin 인증 Spec](docs/specs/admin-auth.md)) |
 | `ADMIN_CORS_ALLOWED_ORIGINS` | Admin CORS 허용 Origin (쉼표 구분, 기본 `http://localhost:5173`) |
+| `ADMIN_COOKIE_SECURE` / `ADMIN_COOKIE_SAME_SITE` | Admin 세션 쿠키의 `Secure` 여부(기본 `true`, 로컬 HTTP만 `false`)와 `SameSite`(기본 `Strict`) |
 
 #### 비동기 작업 워커 설정 (`async_jobs`)
 | 설정 | 기본값 | 용도 |

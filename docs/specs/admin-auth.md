@@ -14,16 +14,16 @@
 
 ## API
 
-응답은 공통 `success / data / error` 형식이다. 로그인 외에는 `Authorization: Bearer {어드민 토큰}`이 필요하다.
+응답은 공통 `success / data / error` 형식이다. 로그인 외에는 로그인이 `Set-Cookie`로 내려준 세션 쿠키가 필요하다([세션 쿠키](#세션-쿠키)).
 
 | 요청 | 입력 | `data` |
 | --- | --- | --- |
-| `POST /api/v1/admin/auth/login` | `username`, `password` | `accessToken`, `username`, `profileImageUrl` |
+| `POST /api/v1/admin/auth/login` | `username`, `password` | `username`, `profileImageUrl` (토큰은 쿠키로만 준다) |
 | `POST /api/v1/admin/auth/logout` | 없음 | `null` |
 | `GET /api/v1/admin/me` | 없음 | `username`, `profileImageUrl` |
 
 - `profileImageUrl`은 등록 기능이 명세에 없어 항상 `null`이다.
-- 세 응답 모두 `Cache-Control: no-store`다.
+- 세 응답 모두 `Cache-Control: no-store`다. 로그인 응답은 세션 쿠키를 내려주고, 로그아웃 응답은 쿠키를 지운다.
 - `username`은 앞뒤 공백을 지우고 비교하며 대소문자를 구분한다. `password`는 그대로 비교한다.
 
 | 조건 | HTTP / 오류 |
@@ -32,7 +32,7 @@
 | 본문이 JSON이 아니거나 필드가 빠짐 | 400 `COMMON_002` |
 | 없는 계정 또는 틀린 비밀번호(구분하지 않는다), UTF-8 72바이트를 넘는 비밀번호 | 401 `ADMIN_001` |
 | 로그인 시도 제한 초과 | 429 `REQUEST_002` |
-| 토큰 없음·만료·로그아웃됨·삭제된 계정·앱 토큰 | 401 `AUTH_001` |
+| 쿠키 없음·만료·로그아웃됨·삭제된 계정·앱 토큰, `Authorization: Bearer` 헤더만 보냄 | 401 `AUTH_001` |
 | 세션 저장소(Redis) 장애 | 503 `AUTH_018` |
 
 ## 세션
@@ -44,11 +44,32 @@
 - 요청마다 계정이 있는지 확인한다. 삭제한 계정의 토큰은 401이며 그 세션을 지운다.
 - 재발급 토큰은 없다. 만료되면 다시 로그인한다.
 
+## 세션 쿠키
+
+어드민 웹은 BFF 없이 브라우저에서 API를 직접 호출한다. 서버는 토큰을 응답 본문이 아니라 쿠키로만 준다.
+
+| 항목 | 값 |
+| --- | --- |
+| 이름 | `bunch_admin_session` |
+| 속성 | `HttpOnly; Secure; SameSite=Strict; Path=/`. `Domain`은 없어 API 호스트에만 저장된다. |
+| 수명 | `Max-Age`·`Expires`가 없는 세션 쿠키. 만료는 위 「세션」의 서버 기준(1시간 무요청)이다. |
+| 설정 | `ADMIN_COOKIE_SECURE`(기본 `true`, 로컬 HTTP에서만 `false`), `ADMIN_COOKIE_SAME_SITE`(기본 `Strict`) |
+
+- 로그인에 성공하면 응답 `Set-Cookie`로 쿠키를 내려준다. 본문 `data`에는 토큰이 없다.
+- 로그아웃은 같은 이름·속성에 `Max-Age=0`인 `Set-Cookie`를 내려 브라우저가 쿠키를 지우게 한다.
+- 쿠키가 있지만 세션이 없으면(만료·로그아웃·삭제된 계정) 401과 함께 같은 만료 쿠키를 내려 브라우저가 쿠키를 지우게 한다.
+- `Authorization: Bearer` 헤더는 읽지 않는다. 브라우저는 요청에 `credentials: 'include'`를 붙여 쿠키를 보낸다.
+- 로그인 요청의 쿠키는 읽지 않아, 오래된 쿠키가 세션을 연장하지 않는다.
+
 ## 접근 제어
 
 - `/api/v1/admin/**`는 전용 보안 필터 체인이 처리한다. 로그인만 인증 없이 허용한다.
-- 앱 access·refresh·WebSocket 토큰으로는 어드민 API를, 어드민 토큰으로는 앱 API를 쓸 수 없다.
-- `/api/v1/admin/**` CORS는 `ADMIN_CORS_ALLOWED_ORIGINS`(쉼표 구분, 경로·끝 슬래시 제외, 기본 `http://localhost:5173`, 운영 `https://admin.bunch.kr`)에 등록된 Origin만 허용한다. 쿠키 credential은 허용하지 않으며(`allowCredentials=false`), preflight(`OPTIONS`)와 `Authorization: Bearer` 요청을 지원한다.
+- 앱 access·refresh·WebSocket 토큰으로는 어드민 API를, 어드민 세션 쿠키·토큰으로는 앱 API를 쓸 수 없다.
+- `/api/v1/admin/**` CORS는 `ADMIN_CORS_ALLOWED_ORIGINS`에 등록된 Origin만 허용한다.
+  쉼표로 구분하고 경로·끝 슬래시는 뺀다. 기본은 `http://localhost:5173`, 운영은 `https://admin.bunch.kr`이다.
+  쿠키 credential을 허용하며(`allowCredentials=true`) 출처는 `*`가 아니라 목록으로만 정한다. preflight(`OPTIONS`)를 지원한다.
+- 허용 목록에 없는 `Origin`의 요청은 변경 요청을 포함해 CORS 단계에서 403으로 거절한다.
+  쿠키로 인증하므로 이것과 `SameSite=Strict`가 다른 사이트의 요청을 막는다.
 
 ## 로그인 시도 제한
 
@@ -65,8 +86,8 @@
 - IP나 이름+IP 제한에 걸린 시도는 이름 제한을 차감하지 않는다.
 - 로그인에 성공하면 이름+IP와 이름의 횟수를 지우고, IP 횟수는 그 시도 1회만 돌려준다.
 - 접속 IP는 사설망 프록시(Tunnel)에서 온 요청이면 `CF-Connecting-IP`, 아니면 접속 주소다.
-- 한계: 어드민 웹이 서버를 거쳐 호출하면 모든 요청의 IP가 같아 IP 제한을 모든 관리자가 함께 쓴다.
-  누군가 일부러 틀려 관리자의 로그인을 최대 10분 막을 수 있다.
+- 어드민 웹이 BFF 없이 직접 호출하므로 접속 IP는 관리자마다 다르다. 서버를 거쳐 호출하던 때처럼 한 사람이 일부러 틀려
+  다른 관리자의 로그인을 막지 못한다.
 
 ## 계정
 
