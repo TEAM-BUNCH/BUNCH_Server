@@ -61,7 +61,7 @@ jobs:
                 src/*|gradle/*|gradlew|gradlew.bat|build.gradle.kts|settings.gradle.kts|gradle.properties|Dockerfile|.dockerignore)
                   app=true
                   ;;
-                .github/scripts/deploy_blue_green.sh|.github/scripts/tests/test_deploy_image.py|deploy/blue-green/*)
+                .github/scripts/deploy_blue_green.sh|.github/scripts/tests/test_deploy_image.py|deploy/blue-green/*|deploy/db/*|deploy/dev/*|deploy/validate_compose.sh)
                   deployment=true
                   ;;
                 deploy/monitoring/*)
@@ -77,6 +77,8 @@ jobs:
   build:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.monitoring != 'false' || needs.changes.outputs.deployment != 'false') }}
+    outputs:
+      published: ${{ steps.publish.outcome == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -125,6 +127,9 @@ jobs:
         run: |
           cp deploy/.env.example deploy/.env
           bash deploy/monitoring/check.sh
+      - name: Validate deployment Compose templates
+        if: needs.changes.result != 'success' || needs.changes.outputs.deployment != 'false' || needs.changes.outputs.monitoring != 'false'
+        run: bash deploy/validate_compose.sh
       - name: Test Grafana and Loki with local HTTP stubs
         if: needs.changes.result != 'success' || needs.changes.outputs.monitoring != 'false'
         run: python3 deploy/monitoring/smoke_test.py
@@ -154,20 +159,6 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-      - name: Pull published image on server
-        if: steps.publish.outcome == 'success'
-        env:
-          APP_IMAGE: ghcr.io/team-bunch/bunch_server:${{ github.sha }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PASSWORD: ${{ secrets.SSH_PASSWORD }}
-          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y sshpass
-          bash .github/scripts/deploy_blue_green.sh
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -175,3 +166,33 @@ jobs:
           name: test-reports
           path: build/reports/tests/
           if-no-files-found: ignore
+
+  deploy:
+    needs: [changes, build]
+    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && needs.build.result == 'success' && needs.build.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: ${{ github.ref == 'refs/heads/main' && 'tag:bunch-ci-prod' || 'tag:bunch-ci-dev' }}
+          ping: ${{ secrets.SSH_HOST }}
+      - name: Deploy published image over Tailscale SSH
+        env:
+          APP_IMAGE: ghcr.io/team-bunch/bunch_server:${{ github.sha }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/deploy_blue_green.sh

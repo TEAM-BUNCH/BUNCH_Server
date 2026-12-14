@@ -32,7 +32,8 @@ dev  - 개발 통합 브랜치
 - 릴리스 검증 및 팀 승인 후 dev → main으로 머지한다.
 - CI는 dev 대상 PR과 dev/main push에서 빌드·테스트를 실행한다.
 - 문서만 변경하면 변경 확인만 실행하고 필수 `build` 검사를 skipped로 남긴다.
-- 앱 이미지 빌드 입력이 바뀐 dev/main push는 검증 후 latest·전체 SHA 이미지를 게시하고 각각 `~/dev`·`~/prod`에 실제 배포한다.
+- 앱 이미지 빌드 입력이 바뀐 dev/main push는 검증 후 latest·전체 SHA 이미지를 게시하고,
+  GitHub Environments(`dev` / `prod`)와 Tailscale SSH 키 인증으로 각각 홈서버 `~/dev`·운영 앱 서버 `~/prod`에 실제 배포한다.
 - CI는 해당 실행의 커밋 SHA 이미지로 배포해 두 브랜치의 공용 latest 갱신 경합을 피한다.
 - 배포 코드·테스트만 바뀌면 검증만 수행하고 문서만 바뀌면 게시·배포하지 않는다. 최초 도입·실행은 [배포 안내](deploy/README.md)를 따른다.
 

@@ -175,6 +175,14 @@ class DeploymentTest(unittest.TestCase):
         self.assertIn(('pull', 'app_green'), self.events)
         self.assertFalse(any('--images' in event for event in self.events))
 
+    def test_deploy_accepts_separated_app_compose_without_database_or_redis_services(self):
+        self.model = {'services': {'app': {'image': deploy.IMAGE},
+                                   'app_green': {'image': deploy.IMAGE}}}
+        self.deployment.execute('deploy')
+        self.assertEqual(self.deployment.active(), 'app_green')
+        self.deployment.dc.assert_any_call('config', '--format', 'json', capture=True)
+        self.assertIn(('pull', 'app_green'), self.events)
+
     def test_wrong_candidate_image_is_rejected_even_with_latest_on_other_services(self):
         self.model['services']['app_green']['image'] = 'wrong:latest'
         self.assertEqual(self.model['services']['app']['image'], deploy.IMAGE)
