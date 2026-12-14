@@ -9,6 +9,7 @@ import com.bunch.admin.api.dto.AdminProfileResponse
 import com.bunch.admin.application.AdminAuthService
 import com.bunch.global.common.ApiResponse
 import com.bunch.global.security.AdminPrincipal
+import com.bunch.global.security.AdminSessionCookie
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
@@ -22,7 +23,8 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 @RequestMapping("/api/v1/admin")
 class AdminAuthController(
-    private val auth: AdminAuthService
+    private val auth: AdminAuthService,
+    private val sessionCookie: AdminSessionCookie
 ) {
     @PostMapping("/auth/login")
     fun login(
@@ -30,8 +32,11 @@ class AdminAuthController(
         @RequestBody
         body: AdminLoginRequest,
         request: HttpServletRequest
-    ): ResponseEntity<ApiResponse<AdminLoginResponse>> =
-        noStore(auth.login(body.username, body.password, AdminClientAddress.of(request)))
+    ): ResponseEntity<ApiResponse<AdminLoginResponse>> {
+        val result = auth.login(body.username, body.password, AdminClientAddress.of(request))
+        // The token goes to the browser as a cookie only: the body does not carry it.
+        return noStore(result.response, sessionCookie.issue(result.token))
+    }
 
     @PostMapping("/auth/logout")
     fun logout(
@@ -39,7 +44,7 @@ class AdminAuthController(
         admin: AdminPrincipal
     ): ResponseEntity<ApiResponse<Unit?>> {
         auth.logout(admin.tokenHash)
-        return noStore(null)
+        return noStore(null, sessionCookie.clear())
     }
 
     @GetMapping("/me")

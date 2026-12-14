@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.MDC
 import org.springframework.dao.DataAccessException
+import org.springframework.http.HttpHeaders
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
@@ -21,16 +22,15 @@ import org.springframework.web.filter.OncePerRequestFilter
 class AdminAuthenticationFilter(
     private val sessions: AdminSessionRedisRepository,
     private val accounts: AdminAccountCheck,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val sessionCookie: AdminSessionCookie
 ) : OncePerRequestFilter() {
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,
         filterChain: FilterChain
     ) {
-        val token = request.getHeader("Authorization")
-            ?.takeIf { it.startsWith(BEARER) }
-            ?.removePrefix(BEARER)
+        val token = sessionCookie.read(request)
         // The login does not read a token, so an old one sent with it does not keep a session alive.
         if (token != null && request.requestURI != LOGIN_PATH) {
             val tokenHash = AdminTokens.hash(token)
@@ -40,9 +40,13 @@ class AdminAuthenticationFilter(
                 unavailable(response)
                 return
             }
-            if (adminId != null) {
+            if (adminId != null && accounts.exists(adminId)) {
+                authenticate(adminId, tokenHash)
+            } else {
                 // A session does not outlive its account: removing the account takes the access away at once.
-                if (accounts.exists(adminId)) authenticate(adminId, tokenHash) else forget(tokenHash)
+                if (adminId != null) forget(tokenHash)
+                // The browser keeps a cookie that no session stands behind only until it is told to forget it.
+                response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.clear())
             }
         }
         filterChain.doFilter(request, response)
@@ -79,6 +83,5 @@ class AdminAuthenticationFilter(
     companion object {
         const val ADMIN_AUTHORITY = "ROLE_ADMIN"
         const val LOGIN_PATH = "/api/v1/admin/auth/login"
-        private const val BEARER = "Bearer "
     }
 }

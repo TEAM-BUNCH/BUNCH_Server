@@ -32,7 +32,7 @@ class AdminAuthService(
         username: String,
         password: String,
         address: String
-    ): AdminLoginResponse {
+    ): AdminLoginResult {
         val name = username.trim()
         redisCall { rateLimiter.consume(name, address) }
 
@@ -47,7 +47,7 @@ class AdminAuthService(
             sessions.create(AdminTokens.hash(token), account.id)
             rateLimiter.reset(name, address)
         }
-        return AdminLoginResponse(token, account.username, profileImageUrl = null)
+        return AdminLoginResult(token, AdminLoginResponse(account.username, profileImageUrl = null))
     }
 
     fun logout(tokenHash: String) = redisCall {

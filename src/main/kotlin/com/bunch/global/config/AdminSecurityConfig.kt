@@ -3,6 +3,7 @@ package com.bunch.global.config
 import com.bunch.global.redis.AdminSessionRedisRepository
 import com.bunch.global.security.AdminAccountCheck
 import com.bunch.global.security.AdminAuthenticationFilter
+import com.bunch.global.security.AdminSessionCookie
 import com.bunch.global.security.CustomAccessDeniedHandler
 import com.bunch.global.security.CustomAuthenticationEntryPoint
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -31,13 +32,14 @@ class AdminSecurityConfig(
     private val entryPoint: CustomAuthenticationEntryPoint,
     private val deniedHandler: CustomAccessDeniedHandler,
     private val objectMapper: ObjectMapper,
+    private val sessionCookie: AdminSessionCookie,
     @Value("\${admin.cors.allowed-origins:http://localhost:5173}")
     private val corsAllowedOrigins: String
 ) {
     @Bean
     @Order(1)
     fun adminSecurityFilterChain(http: HttpSecurity): SecurityFilterChain {
-        val adminFilter = AdminAuthenticationFilter(sessions, accounts, objectMapper)
+        val adminFilter = AdminAuthenticationFilter(sessions, accounts, objectMapper, sessionCookie)
 
         http.securityMatcher("/api/v1/admin/**")
             .csrf { it.disable() }
@@ -66,7 +68,8 @@ class AdminSecurityConfig(
             allowedOrigins = parseAllowedOrigins(corsAllowedOrigins)
             allowedMethods = listOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
             allowedHeaders = listOf("*")
-            allowCredentials = false
+            // The session is a cookie, so the browser has to be allowed to send it. The origins are named, never `*`.
+            allowCredentials = true
         }
         return UrlBasedCorsConfigurationSource().apply {
             registerCorsConfiguration("/api/v1/admin/**", configuration)
