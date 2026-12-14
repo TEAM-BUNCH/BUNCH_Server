@@ -1,16 +1,10 @@
 package com.bunch.admin
 
-import com.bunch.admin.domain.AdminAccount
-import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.social.domain.BunchReportReason
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
-import com.bunch.global.redis.AdminSessionRedisRepository
-import com.bunch.global.security.AdminSessionCookie
-import com.bunch.global.security.AdminTokens
 import com.bunch.report.domain.ModerationRepository
 import com.bunch.social.api.dto.CreateSocialCommentRequest
 import com.bunch.social.api.dto.SocialContentReportRequest
@@ -18,7 +12,6 @@ import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialContentReportService
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
-import jakarta.servlet.http.Cookie
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -40,18 +33,12 @@ import java.util.UUID
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AdminSuspendedManagementIntegrationTest : BunchIntegrationSupport() {
+class AdminSuspendedManagementIntegrationTest : AdminIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
 
     @Autowired
     private lateinit var mapper: ObjectMapper
-
-    @Autowired
-    private lateinit var accounts: AdminAccountRepository
-
-    @Autowired
-    private lateinit var sessions: AdminSessionRedisRepository
 
     @Autowired
     private lateinit var contentReports: SocialContentReportService
@@ -68,16 +55,11 @@ class AdminSuspendedManagementIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var transactions: PlatformTransactionManager
 
-    private var admin: AdminAccount? = null
-    private var token: String? = null
-
     @AfterEach
     fun removeOwnData() {
         jdbc.update("DELETE FROM moderation_actions")
         jdbc.update("DELETE FROM bunch_suspensions")
         jdbc.update("DELETE FROM member_suspensions")
-        token?.let { sessions.delete(AdminTokens.hash(it)) }
-        admin?.let(accounts::delete)
     }
 
     @Test
@@ -391,18 +373,6 @@ class AdminSuspendedManagementIntegrationTest : BunchIntegrationSupport() {
     private fun fails(path: String) {
         mvc.perform(get("/api/v1/admin$path").cookie(adminCookie()))
             .andExpect(status().isBadRequest)
-    }
-
-    private fun adminCookie(): Cookie {
-        token?.let { return Cookie(AdminSessionCookie.NAME, it) }
-        val account = accounts.saveAndFlush(
-            AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
-        )
-        val created = AdminTokens.generate()
-        sessions.create(AdminTokens.hash(created), account.id)
-        admin = account
-        token = created
-        return Cookie(AdminSessionCookie.NAME, created)
     }
 
     private data class Scene(
