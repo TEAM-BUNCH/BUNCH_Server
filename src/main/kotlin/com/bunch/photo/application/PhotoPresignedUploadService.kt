@@ -17,7 +17,6 @@ import com.bunch.photo.api.dto.PhotoUploadMetadataValidator
 import com.bunch.photo.api.dto.PhotoUploadStatusListResponse
 import com.bunch.photo.api.dto.PhotoUploadStatusResponse
 import com.bunch.photo.domain.Photo
-import com.bunch.photo.domain.PhotoUploadKind
 import com.bunch.photo.domain.PhotoUploadSession
 import com.bunch.photo.domain.PhotoUploadSessionRepository
 import com.bunch.photo.domain.PhotoUploadSessionStatus
@@ -27,7 +26,6 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
-import java.time.Instant
 import java.util.UUID
 
 /**
@@ -111,165 +109,53 @@ class PhotoPresignedUploadService(
         if (request.photos.isEmpty() || request.photos.size > PhotoUploadLimits.MAX_PHOTOS_PER_BATCH) {
             fail(ErrorCode.INVALID_INPUT)
         }
-        val clientKeys = request.photos.map { it.clientKey }
-        if (clientKeys.any { !PhotoUploadSession.isValidClientKey(it) } ||
-            clientKeys.distinct().size != clientKeys.size
-        ) {
-            fail(ErrorCode.INVALID_INPUT)
-        }
 
         val now = clock.instant()
-        return photoUpload.withBatchUploadLock(memberId, bunchId, request.uploadBatchId, now) { access ->
-            val existingBatchSessions = sessions.findAllByBunchIdAndMemberIdAndUploadBatchIdOrderByCreatedAtDesc(
-                bunchId,
-                memberId,
-                request.uploadBatchId
-            )
-            val processingBunch = sessions.countByBunchIdAndStatus(bunchId, PhotoUploadSessionStatus.PROCESSING)
-            val processingDaily = sessions.countByMemberIdAndBunchIdAndStatusAndCreatedAtGreaterThanEqual(
-                memberId,
-                bunchId,
-                PhotoUploadSessionStatus.PROCESSING,
-                PhotoUploadLimits.startOfUploadDay(now)
-            )
-            val activeBatch = sessions.countActiveForBatch(memberId, request.uploadBatchId, now)
+        val parsed = request.photos.map { parseBatchItem(it, request.uploadBatchId, bunchId, memberId) }
+        val decisions = photoUpload.precheckAndTryJoinBatch(
+            memberId = memberId,
+            bunchId = bunchId,
+            uploadBatchId = request.uploadBatchId,
+            now = now,
+            items = parsed
+        )
 
-            var usedBunch = access.committedBunchPhotos + processingBunch
-            var usedDaily = access.committedDailyUploaders + processingDaily
-            var usedBatch = access.committedBatchUploaders + activeBatch
-            val claimedSessionIds = HashSet<UUID>()
-
-            val results = request.photos.map { item ->
-                val command = try {
-                    validateBatchItem(item, request.uploadBatchId, bunchId, memberId, access)
-                } catch (ex: BusinessException) {
-                    return@map failedBatchItem(item.clientKey, ex.errorCode)
-                }
-
-                val reusable = findReusableSession(
-                    existingBatchSessions = existingBatchSessions,
-                    claimedSessionIds = claimedSessionIds,
-                    item = item,
-                    access = access
+        val toSave = mutableListOf<PhotoUploadSession>()
+        val results = request.photos.indices.map { index ->
+            val item = request.photos[index]
+            when (val decision = decisions[index]) {
+                is PhotoUploadService.BatchPrecheckDecision.Failed -> PhotoPresignBatchItemResponse(
+                    clientKey = item.clientKey,
+                    status = PhotoUploadSessionStatus.FAILED,
+                    errorCode = decision.errorCode.code
                 )
-                if (reusable != null) {
-                    when (reusable.status) {
-                        PhotoUploadSessionStatus.READY -> {
-                            claimedSessionIds += reusable.id
-                            return@map PhotoPresignBatchItemResponse(
-                                clientKey = item.clientKey,
-                                status = PhotoUploadSessionStatus.READY,
-                                uploadId = reusable.id,
-                                photoId = reusable.photoId,
-                                result = reusable.uploadResult
-                            )
-                        }
 
-                        PhotoUploadSessionStatus.PROCESSING -> {
-                            claimedSessionIds += reusable.id
-                            return@map PhotoPresignBatchItemResponse(
-                                clientKey = item.clientKey,
-                                status = PhotoUploadSessionStatus.PROCESSING,
-                                uploadId = reusable.id
-                            )
-                        }
+                is PhotoUploadService.BatchPrecheckDecision.Ready -> PhotoPresignBatchItemResponse(
+                    clientKey = item.clientKey,
+                    status = PhotoUploadSessionStatus.READY,
+                    photoId = decision.photoId,
+                    result = decision.kind
+                )
 
-                        PhotoUploadSessionStatus.PRESIGNED -> {
-                            val unexpired = reusable.expiresAt.isAfter(now)
-                            val limitError = if (unexpired) {
-                                checkBunchAndDailyLimit(usedBunch, usedDaily)
-                            } else {
-                                checkNewPhotoLimit(usedBunch, usedDaily, usedBatch)
-                            }
-                            if (limitError != null) {
-                                return@map failedBatchItem(item.clientKey, limitError)
-                            }
-                            val presigned = try {
-                                storage.signStagingPut(
-                                    key = reusable.stagingObjectKey,
-                                    contentLength = reusable.contentLength,
-                                    sha256Hex = reusable.expectedFileHash,
-                                    expiresIn = PhotoImageStorage.BATCH_PUT_EXPIRATION
-                                )
-                            } catch (ex: BusinessException) {
-                                return@map failedBatchItem(item.clientKey, ex.errorCode)
-                            }
-                            reusable.refreshExpiration(presigned.expiresAt, now)
-                            if (reusable.clientKey == null) {
-                                reusable.clientKey = item.clientKey
-                            }
-                            claimedSessionIds += reusable.id
-                            usedBunch += 1
-                            usedDaily += 1
-                            if (!unexpired) {
-                                usedBatch += 1
-                            }
-                            return@map PhotoPresignBatchItemResponse(
-                                clientKey = item.clientKey,
-                                status = PhotoUploadSessionStatus.PRESIGNED,
-                                uploadId = reusable.id,
-                                presignedUrl = presigned.url,
-                                headers = presigned.headers,
-                                expiresAt = presigned.expiresAt
-                            )
-                        }
-
-                        PhotoUploadSessionStatus.FAILED -> Unit
+                PhotoUploadService.BatchPrecheckDecision.Presign -> {
+                    val command = parsed[index]!!.command
+                    val uploadId = UUID.randomUUID()
+                    val stagingKey = ImageObjectKeys.stagingPhoto(uploadId)
+                    val presigned = try {
+                        storage.signStagingPut(
+                            key = stagingKey,
+                            contentLength = item.contentLength,
+                            sha256Hex = item.fileHash,
+                            expiresIn = PhotoImageStorage.BATCH_PUT_EXPIRATION
+                        )
+                    } catch (ex: BusinessException) {
+                        return@map PhotoPresignBatchItemResponse(
+                            clientKey = item.clientKey,
+                            status = PhotoUploadSessionStatus.FAILED,
+                            errorCode = ex.errorCode.code
+                        )
                     }
-                }
-
-                if (item.fileHash != null) {
-                    val existingPhoto = access.findPhotoByFileHash(item.fileHash)
-                    if (existingPhoto != null) {
-                        return@map when (
-                            val outcome = access.joinExistingPhoto(command, existingPhoto) {
-                                checkMemberLimit(usedDaily, usedBatch)
-                            }
-                        ) {
-                            is PhotoUploadService.BatchJoinOutcome.AlreadyUploaded ->
-                                PhotoPresignBatchItemResponse(
-                                    clientKey = item.clientKey,
-                                    status = PhotoUploadSessionStatus.READY,
-                                    photoId = outcome.photoId,
-                                    result = PhotoUploadKind.ALREADY_UPLOADED
-                                )
-
-                            is PhotoUploadService.BatchJoinOutcome.Merged -> {
-                                usedDaily += 1
-                                usedBatch += 1
-                                PhotoPresignBatchItemResponse(
-                                    clientKey = item.clientKey,
-                                    status = PhotoUploadSessionStatus.READY,
-                                    photoId = outcome.photoId,
-                                    result = PhotoUploadKind.MERGED
-                                )
-                            }
-
-                            is PhotoUploadService.BatchJoinOutcome.Rejected ->
-                                failedBatchItem(item.clientKey, outcome.errorCode)
-                        }
-                    }
-                }
-
-                checkNewPhotoLimit(usedBunch, usedDaily, usedBatch)?.let { limitError ->
-                    return@map failedBatchItem(item.clientKey, limitError)
-                }
-
-                val uploadId = UUID.randomUUID()
-                val stagingKey = ImageObjectKeys.stagingPhoto(uploadId)
-                val presigned = try {
-                    storage.signStagingPut(
-                        key = stagingKey,
-                        contentLength = item.contentLength,
-                        sha256Hex = item.fileHash,
-                        expiresIn = PhotoImageStorage.BATCH_PUT_EXPIRATION
-                    )
-                } catch (ex: BusinessException) {
-                    return@map failedBatchItem(item.clientKey, ex.errorCode)
-                }
-
-                sessions.save(
-                    PhotoUploadSession(
+                    toSave += PhotoUploadSession(
                         id = uploadId,
                         bunchId = command.bunchId,
                         memberId = command.memberId,
@@ -278,7 +164,6 @@ class PhotoPresignedUploadService(
                         contentLength = item.contentLength,
                         expectedFileHash = item.fileHash,
                         uploadBatchId = command.uploadBatchId,
-                        clientKey = item.clientKey,
                         capturedDate = command.capturedDate,
                         capturedTime = command.capturedTime,
                         capturedMillis = command.capturedMillis,
@@ -291,23 +176,21 @@ class PhotoPresignedUploadService(
                         createdAt = now,
                         updatedAt = now
                     )
-                )
-                usedBunch += 1
-                usedDaily += 1
-                usedBatch += 1
-
-                PhotoPresignBatchItemResponse(
-                    clientKey = item.clientKey,
-                    status = PhotoUploadSessionStatus.PRESIGNED,
-                    uploadId = uploadId,
-                    presignedUrl = presigned.url,
-                    headers = presigned.headers,
-                    expiresAt = presigned.expiresAt
-                )
+                    PhotoPresignBatchItemResponse(
+                        clientKey = item.clientKey,
+                        status = PhotoUploadSessionStatus.PRESIGNED,
+                        uploadId = uploadId,
+                        presignedUrl = presigned.url,
+                        headers = presigned.headers,
+                        expiresAt = presigned.expiresAt
+                    )
+                }
             }
-
-            PhotoPresignBatchResponse(results)
         }
+        if (toSave.isNotEmpty()) {
+            sessions.saveAll(toSave)
+        }
+        return PhotoPresignBatchResponse(results)
     }
 
     fun complete(memberId: Long, bunchId: Long, uploadId: UUID): PhotoUploadStatusResponse {
@@ -436,18 +319,20 @@ class PhotoPresignedUploadService(
         }
     }
 
-    private fun validateBatchItem(
+    private fun parseBatchItem(
         item: PhotoPresignBatchItemRequest,
         uploadBatchId: UUID,
         bunchId: Long,
-        memberId: Long,
-        access: PhotoUploadService.BatchUploadAccess
-    ): PhotoUploadCommand {
-        if (!item.contentType.equals(MediaType.IMAGE_JPEG_VALUE, ignoreCase = true)) fail(ErrorCode.INVALID_INPUT)
-        if (item.contentLength !in 1..PhotoImageStorage.MAX_BYTES.toLong()) fail(ErrorCode.INVALID_INPUT)
-        if (item.fileHash != null && !Photo.isSha256Hex(item.fileHash)) fail(ErrorCode.INVALID_INPUT)
-
-        val metadata = PhotoUploadMetadataValidator.validate(item.toMetadataInput(uploadBatchId))
+        memberId: Long
+    ): PhotoUploadService.BatchPrecheckItem? {
+        if (!item.contentType.equals(MediaType.IMAGE_JPEG_VALUE, ignoreCase = true)) return null
+        if (item.contentLength !in 1..PhotoImageStorage.MAX_BYTES.toLong()) return null
+        if (item.fileHash != null && !Photo.isSha256Hex(item.fileHash)) return null
+        val metadata = try {
+            PhotoUploadMetadataValidator.validate(item.toMetadataInput(uploadBatchId))
+        } catch (_: BusinessException) {
+            return null
+        }
         val command = PhotoUploadCommand(
             bunchId = bunchId,
             memberId = memberId,
@@ -460,81 +345,8 @@ class PhotoPresignedUploadService(
             capturedMillis = metadata.capturedMillis,
             deviceModel = metadata.deviceModel
         )
-        access.validateCommand(command)
-        return command
+        return PhotoUploadService.BatchPrecheckItem(command, item.fileHash)
     }
-
-    private fun findReusableSession(
-        existingBatchSessions: List<PhotoUploadSession>,
-        claimedSessionIds: Set<UUID>,
-        item: PhotoPresignBatchItemRequest,
-        access: PhotoUploadService.BatchUploadAccess
-    ): PhotoUploadSession? = existingBatchSessions
-        .asSequence()
-        .filter { session ->
-            session.id !in claimedSessionIds &&
-                session.status != PhotoUploadSessionStatus.FAILED &&
-                (
-                    session.status != PhotoUploadSessionStatus.READY ||
-                        (session.photoId != null && access.isPhotoUploadedByMember(session.photoId!!))
-                    ) &&
-                session.contentLength == item.contentLength &&
-                if (item.fileHash != null) {
-                    session.expectedFileHash == item.fileHash
-                } else {
-                    session.expectedFileHash == null &&
-                        session.clientKey == item.clientKey &&
-                        session.originalFileHash == item.originalFileHash
-                }
-        }
-        .maxWithOrNull(
-            compareBy<PhotoUploadSession>(
-                { it.clientKey == item.clientKey },
-                { statusPriority(it.status) },
-                { it.createdAt }
-            )
-        )
-
-    private fun statusPriority(status: PhotoUploadSessionStatus): Int =
-        when (status) {
-            PhotoUploadSessionStatus.READY -> 3
-            PhotoUploadSessionStatus.PROCESSING -> 2
-            PhotoUploadSessionStatus.PRESIGNED -> 1
-            PhotoUploadSessionStatus.FAILED -> 0
-        }
-
-    private fun checkNewPhotoLimit(
-        usedBunch: Long,
-        usedDaily: Long,
-        usedBatch: Long
-    ): ErrorCode? = checkBunchAndDailyLimit(usedBunch, usedDaily) ?: checkBatchLimit(usedBatch)
-
-    private fun checkBunchAndDailyLimit(
-        usedBunch: Long,
-        usedDaily: Long
-    ): ErrorCode? = when {
-        usedBunch >= PhotoUploadLimits.MAX_PHOTOS_PER_BUNCH -> ErrorCode.PHOTO_BUNCH_LIMIT_EXCEEDED
-        usedDaily >= PhotoUploadLimits.MAX_PHOTOS_PER_MEMBER_PER_BUNCH_PER_DAY -> ErrorCode.PHOTO_DAILY_LIMIT_EXCEEDED
-        else -> null
-    }
-
-    private fun checkMemberLimit(
-        usedDaily: Long,
-        usedBatch: Long
-    ): ErrorCode? = when {
-        usedDaily >= PhotoUploadLimits.MAX_PHOTOS_PER_MEMBER_PER_BUNCH_PER_DAY -> ErrorCode.PHOTO_DAILY_LIMIT_EXCEEDED
-        else -> checkBatchLimit(usedBatch)
-    }
-
-    private fun checkBatchLimit(usedBatch: Long): ErrorCode? =
-        if (usedBatch >= PhotoUploadLimits.MAX_PHOTOS_PER_BATCH) ErrorCode.PHOTO_BATCH_LIMIT_EXCEEDED else null
-
-    private fun failedBatchItem(clientKey: String, errorCode: ErrorCode) =
-        PhotoPresignBatchItemResponse(
-            clientKey = clientKey,
-            status = PhotoUploadSessionStatus.FAILED,
-            errorCode = errorCode.code
-        )
 
     private fun requireActiveMember(memberId: Long, bunchId: Long) {
         members.findById(memberId).orElseThrow { BusinessException(ErrorCode.USER_NOT_FOUND) }.requireCompleted()

@@ -211,18 +211,14 @@ iPhone15,2
 }
 ```
 
-- `clientKey`: 호출 측이 요청 내 각 사진을 구분하는 문자열(공백 불가, 최대 128자, 제어 문자 불가, 요청 내 중복 불가).
-- **전체 요청 거부**(HTTP 4xx): `photos`가 비었거나 50장 초과, `clientKey` 형식·중복 오류(`400 COMMON_001`), 비인증(`401 AUTH_001`), 번치 없음(`404 RESOURCE_001`), 비멤버(`403 AUTH_002`), 가입 미완료(`403 AUTH_015`).
+- `clientKey`: 요청과 응답의 사진을 1:1로 매칭하기 위해 호출 측이 전달하는 식별 문자열(응답에 그대로 반환).
+- **전체 요청 거부**(HTTP 4xx): `photos`가 비었거나 50장 초과(`400 COMMON_001`), 비인증(`401 AUTH_001`), 번치 없음(`404 RESOURCE_001`), 비멤버(`403 AUTH_002`), 가입 미완료(`403 AUTH_015`).
 - **부분 실패·순서 보장 응답**(`200 OK`, `{ "results": [ ... ] }`): 요청의 `photos` 순서대로 항목마다 결과를 반환한다. 한 장이 실패해도 나머지 사진은 정상 처리된다.
-  - 항목 필드: `clientKey`, `status`(`PRESIGNED` | `PROCESSING` | `READY` | `FAILED`), `uploadId`, `presignedUrl`, `headers`, `expiresAt`, `photoId`, `result`, `errorCode`.
+  - 항목 필드: `clientKey`, `status`(`PRESIGNED` | `READY` | `FAILED`), `uploadId`, `presignedUrl`, `headers`, `expiresAt`, `photoId`, `result`, `errorCode`.
   - 입력 검증 오류(`COMMON_001`), 번치·하루·묶음 한도 초과(`PHOTO_001`·`PHOTO_002`·`PHOTO_003`), 서명 실패(`PHOTO_007`)는 해당 사진부터 `status: "FAILED"`, `errorCode`로 반환한다.
-  - 한도 집계는 이미 저장된 사진/업로더 수에 더해 현재 처리 중(`PROCESSING`)·유효한 `PRESIGNED` 세션과 같은 요청 내 앞선 성공 사진을 누적 계산한다. 따라서 한도 초과가 시작된 정확한 위치의 사진부터 `PHOTO_001`·`PHOTO_002`·`PHOTO_003`을 확인할 수 있다(`ALREADY_UPLOADED`는 한도를 소비하지 않는다).
+  - 한도 집계는 기존 저장 건수와 같은 요청 내 앞선 성공 건을 누적 계산한다. 따라서 한도 초과가 시작된 정확한 위치의 사진부터 `PHOTO_001`·`PHOTO_002`·`PHOTO_003`을 확인할 수 있다(`ALREADY_UPLOADED`는 한도를 소비하지 않는다).
 - **선중복 단축**: `fileHash`가 같은 번치에 이미 존재하면 R2 PUT 없이 `status: "READY"`, `photoId`, `result: "MERGED" | "ALREADY_UPLOADED"`를 즉시 반환한다(`uploadId`, `presignedUrl`, `headers`, `expiresAt`는 `null`).
-- **재요청 멱등성(`uploadBatchId`)**: 같은 회원·번치·`uploadBatchId`로 재요청하면 실패(`FAILED`)하지 않은 기존 세션을 재사용한다.
-  - `PRESIGNED`: 같은 `uploadId`로 새 `presignedUrl`과 만료 시각(`expiresAt`)을 갱신해 반환한다. 만료 전 재요청은 묶음 한도(50장)를 추가 소비하지 않는다.
-  - `PROCESSING` / `READY`: 기존 `uploadId`와 현재 상태(`PROCESSING` 또는 `READY`, `photoId`, `result`)를 그대로 반환한다.
-  - `FAILED`였거나 `READY`였던 사진이 삭제된 뒤 재요청하면 새 `uploadId`를 발급한다.
-  - `fileHash`가 있으면 `fileHash` + `contentLength` 기준으로 매칭하므로 부분 재시도로 `clientKey` 순서가 바뀌어도 같은 `uploadId`를 반환하며, `fileHash`가 없으면 `clientKey` + `contentLength` + `originalFileHash`로 매칭한다.
+- **재요청 동작**: 같은 `uploadBatchId`로 다시 요청하면 단건 `presign`과 동일하게 새 `uploadId`를 발급한다. 이미 저장 완료된 사진은 `fileHash` 선중복으로 `READY`가 반환된다.
 - **URL 유효시간(`expiresAt`)**: 일괄 발급의 Presigned PUT 유효시간은 **30분**이다(단건 `presign`은 10분 유지).
 
 ### 2. R2 직접 업로드 (`PUT <presignedUrl>`)

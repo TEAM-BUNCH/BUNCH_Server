@@ -7,8 +7,6 @@ import com.bunch.global.image.R2TestServer
 import com.bunch.global.image.WebpEncoder
 import com.bunch.global.job.AsyncJobWorker
 import com.bunch.photo.application.PhotoUploadLimits
-import com.bunch.photo.domain.PhotoUploadKind
-import com.bunch.photo.domain.PhotoUploadSessionStatus
 import com.fasterxml.jackson.databind.JsonNode
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
@@ -40,10 +38,6 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
-import java.util.concurrent.Callable
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 
 @SpringBootTest
@@ -271,90 +265,43 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
     }
 
     @Test
-    fun `presign batch supports idempotent replay across PRESIGNED, shifted clientKey, no fileHash, PROCESSING, READY, FAILED, and expired states`() {
+    fun `retrying presign batch with same uploadBatchId issues a new uploadId until stored, then short-circuits READY`() {
         val (ownerId, bunchId) = bunchWithOwner()
         val batchId = UUID.randomUUID()
+        val bytes = gradientJpeg(110, 80, true, 0.90f)
+        val fileHash = Sha256.hex(bytes)
+        val items = listOf(BatchItem("k-0", bytes, fileHash = fileHash))
 
-        // 1. Full 50-photo batch replay returns same uploadIds without triggering PHOTO_003
-        val fiftyItems = (0 until 50).map { idx ->
-            val bytes = gradientJpeg(60 + idx, 50, idx % 2 == 0, 0.85f)
-            BatchItem("k-$idx", bytes, fileHash = Sha256.hex(bytes))
-        }
-        val first50 = presignBatch(ownerId, bunchId, batchId, fiftyItems)
-            .andExpect(status().isOk).andReturn().data().path("results")
-        val firstIds = first50.map { it.path("uploadId").asText() }
-        assertThat(first50.all { it.path("status").asText() == "PRESIGNED" }).isTrue()
+        val first = presignBatch(ownerId, bunchId, batchId, items)
+            .andExpect(status().isOk)
+            .andReturn()
+            .data()
+            .path("results")[0]
+        val firstUploadId = UUID.fromString(first.path("uploadId").asText())
+        assertThat(first.path("status").asText()).isEqualTo("PRESIGNED")
 
-        val replayed50 = presignBatch(ownerId, bunchId, batchId, fiftyItems)
-            .andExpect(status().isOk).andReturn().data().path("results")
-        assertThat(replayed50.map { it.path("uploadId").asText() }).isEqualTo(firstIds)
-        assertThat(replayed50.all { it.path("status").asText() == "PRESIGNED" }).isTrue()
+        val retryBeforeStore = presignBatch(ownerId, bunchId, batchId, items)
+            .andExpect(status().isOk)
+            .andReturn()
+            .data()
+            .path("results")[0]
+        val secondUploadId = UUID.fromString(retryBeforeStore.path("uploadId").asText())
+        assertThat(retryBeforeStore.path("status").asText()).isEqualTo("PRESIGNED")
+        assertThat(secondUploadId).isNotEqualTo(firstUploadId)
 
-        // 2. Partial retry with shifted clientKey matches by fileHash
-        val shiftedItems = listOf(
-            fiftyItems[1].copy(clientKey = "0"),
-            fiftyItems[3].copy(clientKey = "1")
-        )
-        val shiftedRes = presignBatch(ownerId, bunchId, batchId, shiftedItems)
-            .andExpect(status().isOk).andReturn().data().path("results")
-        assertThat(shiftedRes[0].path("clientKey").asText()).isEqualTo("0")
-        assertThat(shiftedRes[0].path("uploadId").asText()).isEqualTo(firstIds[1])
-        assertThat(shiftedRes[1].path("clientKey").asText()).isEqualTo("1")
-        assertThat(shiftedRes[1].path("uploadId").asText()).isEqualTo(firstIds[3])
+        putToR2(retryBeforeStore.path("presignedUrl").asText(), retryBeforeStore.path("headers"), bytes)
+        completeBatch(ownerId, bunchId, listOf(secondUploadId)).andExpect(status().isOk)
+        assertThat(asyncJobWorker.runOnce(Instant.now().plusSeconds(1))).isEqualTo(1)
 
-        // 3. Replay without fileHash matches by clientKey, and PROCESSING / READY / FAILED / expired transitions
-        val smallBatchId = UUID.randomUUID()
-        val bytesA = gradientJpeg(110, 80, true, 0.90f)
-        val bytesB = gradientJpeg(115, 80, false, 0.90f)
-        val bytesNoHash = gradientJpeg(120, 80, true, 0.90f)
-        val badGpsBytes = withSegment(gradientJpeg(125, 80, false, 0.90f), 0xe1, gpsExif())
-        val initialItems = listOf(
-            BatchItem("a", bytesA, fileHash = Sha256.hex(bytesA)),
-            BatchItem("b", bytesB, fileHash = Sha256.hex(bytesB)),
-            BatchItem("no-hash", bytesNoHash, fileHash = null),
-            BatchItem("bad-gps", badGpsBytes, fileHash = Sha256.hex(badGpsBytes))
-        )
-        val initRes = presignBatch(ownerId, bunchId, smallBatchId, initialItems)
-            .andExpect(status().isOk).andReturn().data().path("results")
-        val idA = UUID.fromString(initRes[0].path("uploadId").asText())
-        val idB = UUID.fromString(initRes[1].path("uploadId").asText())
-        val idNoHash = UUID.fromString(initRes[2].path("uploadId").asText())
-        val idBadGps = UUID.fromString(initRes[3].path("uploadId").asText())
-
-        putToR2(initRes[0].path("presignedUrl").asText(), initRes[0].path("headers"), bytesA)
-        putToR2(initRes[1].path("presignedUrl").asText(), initRes[1].path("headers"), bytesB)
-        putToR2(initRes[3].path("presignedUrl").asText(), initRes[3].path("headers"), badGpsBytes)
-
-        // Complete A and BadGps -> run worker so A=READY, BadGps=FAILED; complete B -> PROCESSING
-        completeBatch(ownerId, bunchId, listOf(idA, idBadGps)).andExpect(status().isOk)
-        assertThat(asyncJobWorker.runOnce(Instant.now().plusSeconds(1))).isEqualTo(2)
-        completeBatch(ownerId, bunchId, listOf(idB)).andExpect(status().isOk)
-
-        // Expire no-hash PRESIGNED session in DB
-        val expiredAt = Instant.now().minusSeconds(60)
-        jdbc.update(
-            "UPDATE photo_upload_sessions SET expires_at = ? WHERE id = ?",
-            OffsetDateTime.ofInstant(expiredAt, ZoneOffset.UTC),
-            idNoHash
-        )
-
-        val replayMix = presignBatch(ownerId, bunchId, smallBatchId, initialItems)
-            .andExpect(status().isOk).andReturn().data().path("results")
-        // A -> READY with same uploadId & photoId
-        assertThat(replayMix[0].path("status").asText()).isEqualTo("READY")
-        assertThat(replayMix[0].path("uploadId").asText()).isEqualTo(idA.toString())
-        assertThat(replayMix[0].path("photoId").asLong()).isPositive()
-        assertThat(replayMix[0].path("result").asText()).isEqualTo("STORED")
-        // B -> PROCESSING with same uploadId
-        assertThat(replayMix[1].path("status").asText()).isEqualTo("PROCESSING")
-        assertThat(replayMix[1].path("uploadId").asText()).isEqualTo(idB.toString())
-        // no-hash -> same uploadId with refreshed expiresAt
-        assertThat(replayMix[2].path("status").asText()).isEqualTo("PRESIGNED")
-        assertThat(replayMix[2].path("uploadId").asText()).isEqualTo(idNoHash.toString())
-        assertThat(Instant.parse(replayMix[2].path("expiresAt").asText())).isAfter(Instant.now().plusSeconds(600))
-        // bad-gps (was FAILED) -> brand new uploadId
-        assertThat(replayMix[3].path("status").asText()).isEqualTo("PRESIGNED")
-        assertThat(UUID.fromString(replayMix[3].path("uploadId").asText())).isNotEqualTo(idBadGps)
+        val afterStore = presignBatch(ownerId, bunchId, batchId, items)
+            .andExpect(status().isOk)
+            .andReturn()
+            .data()
+            .path("results")[0]
+        assertThat(afterStore.path("status").asText()).isEqualTo("READY")
+        assertThat(afterStore.path("result").asText()).isEqualTo("ALREADY_UPLOADED")
+        assertThat(afterStore.path("photoId").asLong()).isPositive()
+        assertThat(afterStore.path("uploadId").isNull).isTrue()
     }
 
     @Test
@@ -372,13 +319,6 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             bunchId,
             batchId,
             (0 until 51).map { BatchItem("k-$it", bytes) }
-        ).expectError(ErrorCode.INVALID_INPUT)
-        presignBatch(ownerId, bunchId, batchId, listOf(BatchItem("  ", bytes))).expectError(ErrorCode.INVALID_INPUT)
-        presignBatch(
-            ownerId,
-            bunchId,
-            batchId,
-            listOf(BatchItem("dup", bytes), BatchItem("dup", bytes))
         ).expectError(ErrorCode.INVALID_INPUT)
         presignBatch(strangerId, bunchId, batchId, listOf(validItem)).expectError(ErrorCode.FORBIDDEN)
         presignBatch(ownerId, 999_999L, batchId, listOf(validItem)).expectError(ErrorCode.RESOURCE_NOT_FOUND)
@@ -495,55 +435,6 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             .path("uploads")
         assertThat(retryRes[0].path("status").asText()).isEqualTo("PROCESSING")
         assertThat(retryRes[1].path("status").asText()).isEqualTo("READY")
-    }
-
-    @Test
-    fun `concurrent presign batch calls with identical uploadBatchId return identical uploadIds without duplicates`() {
-        val (ownerId, bunchId) = bunchWithOwner()
-        val batchId = UUID.randomUUID()
-        val items = (0 until 5).map { idx ->
-            val bytes = gradientJpeg(90 + idx * 5, 60, idx % 2 == 0, 0.90f)
-            BatchItem("c-$idx", bytes, fileHash = Sha256.hex(bytes))
-        }
-        val auth1 = bearer(ownerId)
-        val auth2 = bearer(ownerId)
-        val body = presignBatchBody(batchId, items)
-
-        val ready = CountDownLatch(2)
-        val go = CountDownLatch(1)
-        val pool = Executors.newFixedThreadPool(2)
-        try {
-            val futures = listOf(auth1, auth2).map { auth ->
-                pool.submit(
-                    Callable {
-                        ready.countDown()
-                        assertThat(go.await(5, TimeUnit.SECONDS)).isTrue()
-                        mvc.perform(
-                            post("/api/v1/bunches/$bunchId/photos/presign/batch")
-                                .header(HttpHeaders.AUTHORIZATION, auth)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(body)
-                        ).andExpect(status().isOk).andReturn().data().path("results")
-                    }
-                )
-            }
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue()
-            go.countDown()
-
-            val r1 = futures[0].get(15, TimeUnit.SECONDS)
-            val r2Results = futures[1].get(15, TimeUnit.SECONDS)
-            assertThat(r1.map { it.path("uploadId").asText() })
-                .isEqualTo(r2Results.map { it.path("uploadId").asText() })
-            assertThat(
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM photo_upload_sessions WHERE upload_batch_id = ?",
-                    Long::class.java,
-                    batchId
-                )
-            ).isEqualTo(5L)
-        } finally {
-            pool.shutdownNow()
-        }
     }
 
     private data class BatchItem(
@@ -677,9 +568,6 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
         jdbc.update(sql, *args.toTypedArray())
     }
 
-    private fun countPhotos(bunchId: Long): Long =
-        jdbc.queryForObject("SELECT count(*) FROM photos WHERE bunch_id = ?", Long::class.java, bunchId)!!
-
     private fun cleanUploadTables() {
         jdbc.update("DELETE FROM async_jobs")
         jdbc.update("DELETE FROM photo_upload_sessions")
@@ -712,19 +600,6 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             writer.dispose()
         }
         return out.toByteArray()
-    }
-
-    private fun withSegment(jpeg: ByteArray, marker: Int, body: ByteArray): ByteArray =
-        jpeg.copyOfRange(0, 2) + byteArrayOf(0xff.toByte(), marker.toByte()) + body + jpeg.copyOfRange(2, jpeg.size)
-
-    private fun gpsExif(): ByteArray {
-        val payload = byteArrayOf(
-            0x45, 0x78, 0x69, 0x66, 0, 0,
-            0x49, 0x49, 0x2a, 0, 8, 0, 0, 0,
-            1, 0, 0x25, 0x88.toByte(), 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-        )
-        val length = payload.size + 2
-        return byteArrayOf((length shr 8).toByte(), length.toByte()) + payload
     }
 
     companion object {
