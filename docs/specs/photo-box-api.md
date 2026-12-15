@@ -191,11 +191,45 @@ iPhone15,2
 - **선중복 단축 응답** (`fileHash`가 같은 번치에 이미 존재할 때, R2 PUT 및 `complete` 생략):
   - `status`: `"READY"`, `photoId`: 기존 사진 ID, `result`: `"MERGED"` 또는 `"ALREADY_UPLOADED"` (`uploadId`, `presignedUrl`, `headers`, `expiresAt`는 `null`)
 
+### 1-1. 일괄 Presigned PUT 발급 (`POST /api/v1/bunches/{bunchId}/photos/presign/batch`)
+
+`Content-Type: application/json`. 한 번에 **1~50장**까지 요청할 수 있다.
+
+```json
+{
+  "uploadBatchId": "0b5f2c1e-6e2d-4a6c-9a7e-6a1d3f0c9b11",
+  "photos": [
+    {
+      "clientKey": "photo-0",
+      "contentType": "image/jpeg",
+      "contentLength": 123456,
+      "fileHash": "f64fdb17c09c54a0775548d2199f43d474bf9b38e9deb42805efabf343e1f743",
+      "capturedDate": "2026-10-03",
+      "capturedTime": "14:05:09"
+    }
+  ]
+}
+```
+
+- `clientKey`: 호출 측이 요청 내 각 사진을 구분하는 문자열(공백 불가, 최대 128자, 제어 문자 불가, 요청 내 중복 불가).
+- **전체 요청 거부**(HTTP 4xx): `photos`가 비었거나 50장 초과, `clientKey` 형식·중복 오류(`400 COMMON_001`), 비인증(`401 AUTH_001`), 번치 없음(`404 RESOURCE_001`), 비멤버(`403 AUTH_002`), 가입 미완료(`403 AUTH_015`).
+- **부분 실패·순서 보장 응답**(`200 OK`, `{ "results": [ ... ] }`): 요청의 `photos` 순서대로 항목마다 결과를 반환한다. 한 장이 실패해도 나머지 사진은 정상 처리된다.
+  - 항목 필드: `clientKey`, `status`(`PRESIGNED` | `PROCESSING` | `READY` | `FAILED`), `uploadId`, `presignedUrl`, `headers`, `expiresAt`, `photoId`, `result`, `errorCode`.
+  - 입력 검증 오류(`COMMON_001`), 번치·하루·묶음 한도 초과(`PHOTO_001`·`PHOTO_002`·`PHOTO_003`), 서명 실패(`PHOTO_007`)는 해당 사진부터 `status: "FAILED"`, `errorCode`로 반환한다.
+  - 한도 집계는 이미 저장된 사진/업로더 수에 더해 현재 처리 중(`PROCESSING`)·유효한 `PRESIGNED` 세션과 같은 요청 내 앞선 성공 사진을 누적 계산한다. 따라서 한도 초과가 시작된 정확한 위치의 사진부터 `PHOTO_001`·`PHOTO_002`·`PHOTO_003`을 확인할 수 있다(`ALREADY_UPLOADED`는 한도를 소비하지 않는다).
+- **선중복 단축**: `fileHash`가 같은 번치에 이미 존재하면 R2 PUT 없이 `status: "READY"`, `photoId`, `result: "MERGED" | "ALREADY_UPLOADED"`를 즉시 반환한다(`uploadId`, `presignedUrl`, `headers`, `expiresAt`는 `null`).
+- **재요청 멱등성(`uploadBatchId`)**: 같은 회원·번치·`uploadBatchId`로 재요청하면 실패(`FAILED`)하지 않은 기존 세션을 재사용한다.
+  - `PRESIGNED`: 같은 `uploadId`로 새 `presignedUrl`과 만료 시각(`expiresAt`)을 갱신해 반환한다. 만료 전 재요청은 묶음 한도(50장)를 추가 소비하지 않는다.
+  - `PROCESSING` / `READY`: 기존 `uploadId`와 현재 상태(`PROCESSING` 또는 `READY`, `photoId`, `result`)를 그대로 반환한다.
+  - `FAILED`였거나 `READY`였던 사진이 삭제된 뒤 재요청하면 새 `uploadId`를 발급한다.
+  - `fileHash`가 있으면 `fileHash` + `contentLength` 기준으로 매칭하므로 부분 재시도로 `clientKey` 순서가 바뀌어도 같은 `uploadId`를 반환하며, `fileHash`가 없으면 `clientKey` + `contentLength` + `originalFileHash`로 매칭한다.
+- **URL 유효시간(`expiresAt`)**: 일괄 발급의 Presigned PUT 유효시간은 **30분**이다(단건 `presign`은 10분 유지).
+
 ### 2. R2 직접 업로드 (`PUT <presignedUrl>`)
 
 - **주의**: 앱의 공통 API 인터셉터가 붙이는 `Authorization: Bearer <access-jwt>` 헤더를 **반드시 제거**한 별도 HTTP 클라이언트로 전송한다. (추가 헤더가 붙으면 R2 SigV4 서명이 깨져 `403`이 반환된다.)
 - `presign` 응답의 `headers` 맵을 값 변경 없이 그대로 포함해 바이트를 `PUT`한다.
-- URL 만료(`expiresAt`, 기본 10분)로 `403`이 반환되면 `presign`부터 다시 발급받는다(`uploadBatchId`·`originalFileHash` 유지).
+- URL 만료(`expiresAt`, 단건 10분 / 일괄 30분)로 `403`이 반환되면 `presign` 또는 `presign/batch`부터 다시 발급받는다(`uploadBatchId`·`originalFileHash` 유지).
 
 ### 3. 업로드 완료 통보 (`POST /api/v1/bunches/{bunchId}/photos/complete`)
 
@@ -218,6 +252,16 @@ iPhone15,2
   "error": null
 }
 ```
+
+### 3-1. 일괄 업로드 완료 통보 (`POST /api/v1/bunches/{bunchId}/photos/complete/batch`)
+
+요청: `{ "uploadIds": ["<UUID>", "..."] }` (최소 **1개**, 최대 **50개**)
+
+- **전체 요청 거부**(HTTP 4xx): `uploadIds`가 비었거나 50개 초과(`400 COMMON_001`), 비인증(`401 AUTH_001`), 번치 없음(`404 RESOURCE_001`), 비멤버(`403 AUTH_002`), 가입 미완료(`403 AUTH_015`).
+- **부분 실패·멱등 응답**(`200 OK`, `{ "uploads": [ ... ] }`): 중복 제거 후 요청 순서대로 각 `uploadId`의 `PhotoUploadStatusResponse(uploadId, status, photoId, result, errorCode)`를 반환한다.
+  - 한 장이 실패해도(소유 세션 없음 `RESOURCE_001`, 만료·R2 미업로드·크기/형식 불일치 `COMMON_001`, R2 일시 오류 `PHOTO_007`) 나머지 `uploadId`는 정상 처리한다.
+  - `PRESIGNED` 전 검증에서 실패한 세션은 DB 상태를 `PRESIGNED`로 유지하므로, 클라이언트가 R2 업로드/네트워크 복구 후 재시도할 수 있다.
+  - 이미 `PROCESSING`·`READY`·`FAILED` 상태인 `uploadId`가 섞여 있어도 오류 없이 현재 상태를 그대로 반환한다(R2 `HEAD` 생략).
 
 ### 4. 처리 상태 조회 (`GET .../uploads/{uploadId}`, `GET .../uploads?ids=...`)
 

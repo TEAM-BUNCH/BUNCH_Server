@@ -36,6 +36,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.multipart.MultipartFile
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Handles photo inspection, external R2 upload outside DB transactions, and duplicate-photo deduplication.
@@ -112,7 +113,27 @@ class PhotoUploadService(
         }
     }
 
-    private fun validateCommand(command: PhotoUploadCommand) {
+    internal fun <T> withBatchUploadLock(
+        memberId: Long,
+        bunchId: Long,
+        uploadBatchId: UUID,
+        now: Instant,
+        block: (BatchUploadAccess) -> T
+    ): T = transaction.execute {
+        val locked = lockForUpload(memberId, bunchId, uploadBatchId)
+        val today = PhotoUploadLimits.startOfUploadDay(now)
+        val access = BatchUploadAccess(
+            bunchId = bunchId,
+            memberId = memberId,
+            locked = locked,
+            committedBunchPhotos = photos.countByBunchId(bunchId),
+            committedDailyUploaders = uploaders.countByMemberInBunchSince(memberId, bunchId, today),
+            committedBatchUploaders = uploaders.countByMemberIdAndUploadBatchId(memberId, uploadBatchId)
+        )
+        block(access)
+    }!!
+
+    internal fun validateCommand(command: PhotoUploadCommand) {
         // Photo rejects a time without a date, which would otherwise surface as a server error.
         if (command.capturedTime != null && command.capturedDate == null) fail(ErrorCode.INVALID_INPUT)
         // The milliseconds are a part of the capture time, so they mean nothing without it.
@@ -213,10 +234,7 @@ class PhotoUploadService(
     private fun joinUpload(locked: UploadLocks, command: PhotoUploadCommand, existing: Photo): PhotoUploadResult {
         val photo = photos.findAllLockedByIdInOrderByIdAsc(listOf(existing.id)).singleOrNull()
             ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
-        command.capturedUtcOffset?.let { photos.fillUtcOffset(photo.id, it) }
-        command.capturedMillis?.let { photos.fillCapturedMillis(photo.id, it) }
-        command.sourceType?.let { recoFeatures.fillSource(photo.id, it.name) }
-        command.deviceModel?.let { recoFeatures.fillDeviceModel(photo.id, it) }
+        fillJoinMetadata(command, photo.id)
         if (uploaders.existsByPhotoIdAndMemberId(photo.id, command.memberId)) {
             return PhotoUploadResult(photo.id, PhotoUploadKind.ALREADY_UPLOADED)
         }
@@ -227,15 +245,25 @@ class PhotoUploadService(
         return PhotoUploadResult(photo.id, PhotoUploadKind.MERGED)
     }
 
-    private fun lockForUpload(command: PhotoUploadCommand): UploadLocks {
+    private fun fillJoinMetadata(command: PhotoUploadCommand, photoId: Long) {
+        command.capturedUtcOffset?.let { photos.fillUtcOffset(photoId, it) }
+        command.capturedMillis?.let { photos.fillCapturedMillis(photoId, it) }
+        command.sourceType?.let { recoFeatures.fillSource(photoId, it.name) }
+        command.deviceModel?.let { recoFeatures.fillDeviceModel(photoId, it) }
+    }
+
+    private fun lockForUpload(command: PhotoUploadCommand): UploadLocks =
+        lockForUpload(command.memberId, command.bunchId, command.uploadBatchId)
+
+    private fun lockForUpload(memberId: Long, bunchId: Long, uploadBatchId: UUID): UploadLocks {
         // Always before the bunch lock. Hash collisions only serialize unrelated batches.
         entityManager.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:batch, 0))")
-            .setParameter("batch", "photo-upload-batch:${command.memberId}:${command.uploadBatchId}")
+            .setParameter("batch", "photo-upload-batch:$memberId:$uploadBatchId")
             .singleResult
-        val bunch = bunches.findLocked(command.bunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
-        val member = members.findById(command.memberId).orElse(null)?.requireCompleted()
+        val bunch = bunches.findLocked(bunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
+        val member = members.findById(memberId).orElse(null)?.requireCompleted()
             ?: fail(ErrorCode.USER_NOT_FOUND)
-        val membership = memberships.findByMemberIdAndBunchIdAndStatus(command.memberId, command.bunchId)
+        val membership = memberships.findByMemberIdAndBunchIdAndStatus(memberId, bunchId)
             ?: fail(ErrorCode.FORBIDDEN)
         return UploadLocks(member, bunch, membership)
     }
@@ -272,7 +300,53 @@ class PhotoUploadService(
 
     private fun fail(errorCode: ErrorCode): Nothing = throw BusinessException(errorCode)
 
-    private class UploadLocks(val member: Member, val bunch: Bunch, val membership: BunchMembership)
+    internal sealed interface BatchJoinOutcome {
+        data class AlreadyUploaded(val photoId: Long) : BatchJoinOutcome
+        data class Merged(val photoId: Long) : BatchJoinOutcome
+        data class Rejected(val errorCode: ErrorCode) : BatchJoinOutcome
+    }
+
+    internal inner class BatchUploadAccess(
+        private val bunchId: Long,
+        private val memberId: Long,
+        private val locked: UploadLocks,
+        val committedBunchPhotos: Long,
+        val committedDailyUploaders: Long,
+        val committedBatchUploaders: Long
+    ) {
+        fun validateCommand(command: PhotoUploadCommand) {
+            this@PhotoUploadService.validateCommand(command)
+        }
+
+        fun isPhotoUploadedByMember(photoId: Long): Boolean =
+            uploaders.existsByPhotoIdAndMemberId(photoId, memberId)
+
+        fun findPhotoByFileHash(fileHash: String): Photo? =
+            photos.findByBunchIdAndFileHash(bunchId, fileHash)
+
+        fun joinExistingPhoto(
+            command: PhotoUploadCommand,
+            existing: Photo,
+            checkMergeLimit: () -> ErrorCode?
+        ): BatchJoinOutcome {
+            val alreadyUploaded = uploaders.existsByPhotoIdAndMemberId(existing.id, command.memberId)
+            if (!alreadyUploaded) {
+                checkMergeLimit()?.let { return BatchJoinOutcome.Rejected(it) }
+            }
+            val photo = photos.findAllLockedByIdInOrderByIdAsc(listOf(existing.id)).singleOrNull()
+                ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
+            fillJoinMetadata(command, photo.id)
+            if (alreadyUploaded) {
+                return BatchJoinOutcome.AlreadyUploaded(photo.id)
+            }
+            uploaders.save(PhotoUploader(photo = photo, member = locked.member, uploadBatchId = command.uploadBatchId))
+            locked.membership.recordActivity()
+            events.publishEvent(PhotoChangedEvent(command.bunchId, photo.capturedDate, photoAdded = false))
+            return BatchJoinOutcome.Merged(photo.id)
+        }
+    }
+
+    internal class UploadLocks(val member: Member, val bunch: Bunch, val membership: BunchMembership)
 
     // The photo an upload is the same as, and whether the bunch already has a photo with the upload's original hash.
     private class SamePhoto(val photo: Photo?, val originalHashTaken: Boolean)

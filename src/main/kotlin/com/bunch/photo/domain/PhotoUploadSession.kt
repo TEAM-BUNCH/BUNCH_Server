@@ -38,6 +38,9 @@ class PhotoUploadSession(
     @Column(name = "upload_batch_id", nullable = false)
     val uploadBatchId: UUID,
 
+    @Column(name = "client_key", length = 128)
+    var clientKey: String? = null,
+
     @Column(name = "captured_date")
     val capturedDate: LocalDate? = null,
 
@@ -75,7 +78,7 @@ class PhotoUploadSession(
     var errorCode: String? = null,
 
     @Column(name = "expires_at", nullable = false)
-    val expiresAt: Instant,
+    var expiresAt: Instant,
 
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant = Instant.now(),
@@ -100,6 +103,14 @@ class PhotoUploadSession(
         require(capturedUtcOffset.let { it == null || UtcOffset.isValid(it) }) {
             "capturedUtcOffset must be a UTC offset from -12:00 to +14:00"
         }
+        require(isValidClientKey(clientKey)) {
+            "clientKey must be non-blank and at most $MAX_CLIENT_KEY_LENGTH characters without control characters"
+        }
+    }
+
+    fun refreshExpiration(expiresAt: Instant, now: Instant = Instant.now()) {
+        this.expiresAt = expiresAt
+        this.updatedAt = now
     }
 
     fun markReady(photoId: Long, result: PhotoUploadKind, now: Instant = Instant.now()) {
@@ -116,5 +127,16 @@ class PhotoUploadSession(
         this.uploadResult = null
         this.errorCode = errorCode
         this.updatedAt = now
+    }
+
+    companion object {
+        const val MAX_CLIENT_KEY_LENGTH = 128
+
+        fun isValidClientKey(value: String?): Boolean =
+            value == null || (
+                value.isNotBlank() &&
+                    value.length <= MAX_CLIENT_KEY_LENGTH &&
+                    value.none { it.isISOControl() }
+                )
     }
 }

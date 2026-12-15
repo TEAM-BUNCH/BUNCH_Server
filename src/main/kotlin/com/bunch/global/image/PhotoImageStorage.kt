@@ -127,5 +127,6 @@ class PhotoImageStorage(
     companion object {
         const val MAX_BYTES = 30 * 1024 * 1024
         val DEFAULT_PUT_EXPIRATION: Duration = Duration.ofMinutes(10)
+        val BATCH_PUT_EXPIRATION: Duration = Duration.ofMinutes(30)
     }
 }

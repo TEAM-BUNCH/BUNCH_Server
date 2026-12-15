@@ -13,6 +13,8 @@ import com.bunch.photo.api.dto.PhotoDateChangeResponse
 import com.bunch.photo.api.dto.PhotoDeleteResponse
 import com.bunch.photo.api.dto.PhotoDetailResponse
 import com.bunch.photo.api.dto.PhotoListResponse
+import com.bunch.photo.api.dto.PhotoPresignBatchRequest
+import com.bunch.photo.api.dto.PhotoPresignBatchResponse
 import com.bunch.photo.api.dto.PhotoPresignResponse
 import com.bunch.photo.api.dto.PhotoUndatedResponse
 import com.bunch.photo.api.dto.PhotoUploadStatusListResponse
@@ -89,8 +91,20 @@ class PhotoService(
         fileHash: String?
     ): PhotoPresignResponse = photoPresignedUpload.presign(command, contentType, contentLength, fileHash)
 
+    fun presignUploadBatch(
+        userId: Long,
+        bunchId: Long,
+        request: PhotoPresignBatchRequest
+    ): PhotoPresignBatchResponse = photoPresignedUpload.presignBatch(userId, bunchId, request)
+
     fun completeUpload(userId: Long, bunchId: Long, uploadId: UUID): PhotoUploadStatusResponse =
         photoPresignedUpload.complete(userId, bunchId, uploadId)
+
+    fun completeUploadBatch(
+        userId: Long,
+        bunchId: Long,
+        uploadIds: List<UUID>
+    ): PhotoUploadStatusListResponse = photoPresignedUpload.completeBatch(userId, bunchId, uploadIds)
 
     fun getUploadStatus(userId: Long, bunchId: Long, uploadId: UUID): PhotoUploadStatusResponse =
         photoPresignedUpload.getStatus(userId, bunchId, uploadId)
