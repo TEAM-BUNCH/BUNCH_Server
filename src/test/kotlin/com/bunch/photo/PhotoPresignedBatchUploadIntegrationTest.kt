@@ -102,9 +102,9 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             uploadIds += uploadId
 
             val url = node.path("presignedUrl").asText()
-            assertThat(URI(url).rawQuery).contains("X-Amz-Expires=1800")
+            assertThat(URI(url).rawQuery).contains("X-Amz-Expires=21600")
             val expiresAt = Instant.parse(node.path("expiresAt").asText())
-            assertThat(Duration.between(before, expiresAt).toMinutes()).isBetween(29L, 31L)
+            assertThat(Duration.between(before, expiresAt).toMinutes()).isBetween(359L, 361L)
 
             val putResp = putToR2(url, node.path("headers"), items[index].bytes)
             assertThat(putResp.statusCode()).isEqualTo(200)
