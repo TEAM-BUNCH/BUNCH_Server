@@ -219,13 +219,13 @@ iPhone15,2
   - 한도 집계는 기존 저장 건수와 같은 요청 내 앞선 성공 건을 누적 계산한다. 따라서 한도 초과가 시작된 정확한 위치의 사진부터 `PHOTO_001`·`PHOTO_002`·`PHOTO_003`을 확인할 수 있다(`ALREADY_UPLOADED`는 한도를 소비하지 않는다).
 - **선중복 단축**: `fileHash`가 같은 번치에 이미 존재하면 R2 PUT 없이 `status: "READY"`, `photoId`, `result: "MERGED" | "ALREADY_UPLOADED"`를 즉시 반환한다(`uploadId`, `presignedUrl`, `headers`, `expiresAt`는 `null`).
 - **재요청 동작**: 같은 `uploadBatchId`로 다시 요청하면 단건 `presign`과 동일하게 새 `uploadId`를 발급한다. 이미 저장 완료된 사진은 `fileHash` 선중복으로 `READY`가 반환된다.
-- **URL 유효시간(`expiresAt`)**: 일괄 발급의 Presigned PUT 유효시간은 **30분**이다(단건 `presign`은 10분 유지).
+- **URL 유효시간(`expiresAt`)**: 일괄 발급의 Presigned PUT 유효시간은 **6시간**이다(단건 `presign`은 10분 유지). `fileHash`를 함께 보내면 `x-amz-checksum-sha256`까지 서명에 묶이므로 가능하면 항상 포함한다.
 
 ### 2. R2 직접 업로드 (`PUT <presignedUrl>`)
 
 - **주의**: 앱의 공통 API 인터셉터가 붙이는 `Authorization: Bearer <access-jwt>` 헤더를 **반드시 제거**한 별도 HTTP 클라이언트로 전송한다. (추가 헤더가 붙으면 R2 SigV4 서명이 깨져 `403`이 반환된다.)
 - `presign` 응답의 `headers` 맵을 값 변경 없이 그대로 포함해 바이트를 `PUT`한다.
-- URL 만료(`expiresAt`, 단건 10분 / 일괄 30분)로 `403`이 반환되면 `presign` 또는 `presign/batch`부터 다시 발급받는다(`uploadBatchId`·`originalFileHash` 유지).
+- URL 만료(`expiresAt`, 단건 10분 / 일괄 6시간)로 `403`이 반환되면 `presign` 또는 `presign/batch`부터 다시 발급받는다(`uploadBatchId`·`originalFileHash` 유지).
 
 ### 3. 업로드 완료 통보 (`POST /api/v1/bunches/{bunchId}/photos/complete`)
 
@@ -258,6 +258,11 @@ iPhone15,2
   - 한 장이 실패해도(소유 세션 없음 `RESOURCE_001`, 만료·R2 미업로드·크기/형식 불일치 `COMMON_001`, R2 일시 오류 `PHOTO_007`) 나머지 `uploadId`는 정상 처리한다.
   - `PRESIGNED` 전 검증에서 실패한 세션은 DB 상태를 `PRESIGNED`로 유지하므로, 클라이언트가 R2 업로드/네트워크 복구 후 재시도할 수 있다.
   - 이미 `PROCESSING`·`READY`·`FAILED` 상태인 `uploadId`가 섞여 있어도 오류 없이 현재 상태를 그대로 반환한다(R2 `HEAD` 생략).
+
+- **자동 확정 (`PhotoUploadSessionSweeper`) 및 동시 업로드 한도**:
+  - 앱이 백그라운드에서 R2 `PUT`만 마치고 종료되어 `complete`/`complete/batch`를 호출하지 못해도, 서버 스케줄러가 생성 후 일정 시간(30초)이 지난 `PRESIGNED` 세션을 주기적으로 R2 `HEAD` 확인해 파일이 올라와 있으면 자동으로 `PROCESSING`으로 전환하고 비동기 저장을 진행한다. 이후 앱이 `complete/batch`를 다시 호출해도 현재 상태가 멱등 반환된다.
+  - `expiresAt + 유예 시간(10분)`이 지나도록 유효한 파일이 없으면 `FAILED`(`COMMON_001`)로 정리하며, 잘못된 잔여 staging 객체가 있으면 삭제한다(R2 일시 장애 시에는 실패 처리하지 않고 다음 주기에 재시도한다).
+  - `PRESIGNED` 세션은 발급 시점에 한도를 선차감하지 않는다. 두 기기에서 동시에 `presign`을 통과해 비동기 확정 시점에 한도를 넘긴 후발 사진은 즉시 `FAILED`(`PHOTO_001`·`PHOTO_002`·`PHOTO_003`)로 기록되고 staging 파일이 삭제된다(두 기기가 동일 해시 사진을 올린 경우라면 `READY`·`ALREADY_UPLOADED`로 처리된다).
 
 ### 4. 처리 상태 조회 (`GET .../uploads/{uploadId}`, `GET .../uploads?ids=...`)
 
