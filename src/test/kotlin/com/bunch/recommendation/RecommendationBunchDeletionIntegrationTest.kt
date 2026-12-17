@@ -4,12 +4,16 @@ import com.bunch.bunch.domain.BunchMembershipRepository
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.api.dto.BunchDeletionRequest
 import com.bunch.bunch.application.BunchDeletionService
+import com.bunch.global.image.R2TestServer
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import java.util.UUID
 
 /** The real deletion of a bunch (#50) takes the recommended bundles of the bunch with it. */
@@ -62,7 +66,37 @@ class RecommendationBunchDeletionIntegrationTest : RecommendationIntegrationSupp
     private fun deleteBunch(ownerId: Long, bunchId: Long) {
         val membership = memberships.findByMemberIdAndBunchIdAndStatus(ownerId, bunchId)!!
         val version = bunchRepository.findById(bunchId).orElseThrow().membershipVersion
+        val originals = jdbc.queryForList(
+            """SELECT a.object_key FROM photos p JOIN image_assets a ON a.id = p.image_asset_id
+                WHERE p.bunch_id = ?""",
+            String::class.java, bunchId
+        )
+        assertThat(originals).hasSize(8)
+        val paths = originals.flatMap { key ->
+            listOf("/bunch-test/$key", "/bunch-test/${key.substringBeforeLast('/')}/thumbnail.jpg")
+        }
 
+        r2.requests.clear()
         deletions.delete(ownerId, bunchId, UUID.randomUUID(), BunchDeletionRequest(membership.id, version, "삭제하기"))
+
+        // Failed object cleanup must not prevent deletion or touch another bunch's photos.
+        assertThat(r2.requests.filter { it.method == "DELETE" }.map { it.path })
+            .containsExactlyInAnyOrderElementsOf(paths)
+    }
+
+    companion object {
+        private val r2 = R2TestServer().apply { failDeletes = true }
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun registerR2(registry: DynamicPropertyRegistry) {
+            registry.add("r2.endpoint") { r2.endpoint }
+        }
+
+        @JvmStatic
+        @AfterAll
+        fun closeR2() {
+            r2.close()
+        }
     }
 }

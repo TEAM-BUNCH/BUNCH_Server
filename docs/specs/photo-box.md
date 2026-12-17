@@ -35,11 +35,15 @@
 4. **외부 업로드**:
    - **기존 multipart 경로**: DB 트랜잭션 밖의 `PhotoImageStorage.upload`에서 EXIF 방향 반영·메타데이터 제거된
      `original.webp`/`thumbnail.webp`를 생성해 R2에 PUT한다. 실패하면 `PHOTO_007`(503)이며 DB에는 아무것도 남지 않는다.
-   - **Presigned URL 경로 (`presign` → `R2 PUT` → `complete`)**: `presign`에서 권한·한도를 사전 검사하고
-     `fileHash`가 일치하는 기존 사진이 있으면 R2 업로드 없이 즉시 `READY`(`MERGED`/`ALREADY_UPLOADED`)로
-     단축한다. 신규 업로드만 `staging/photos/<UUID>.jpg`에 대한 10분 만료 Presigned PUT URL을 발급하고,
-     `complete`에서 R2 `HEAD` 검증 후 `photo_upload_sessions`를 `PROCESSING`으로 전이하며 `AsyncJob`으로
-     위 검사·중복 판별·품질/지문 분석·WebP 변환·최종 저장을 비동기 수행한 뒤 `staging` 객체를 삭제한다.
+   - **Presigned URL 경로 (`presign`/`presign/batch` → `R2 PUT` → `complete`/`complete/batch`)**: `presign`에서
+     권한·한도를 사전 검사하고 `fileHash`가 일치하는 기존 사진이 있으면 R2 업로드 없이 즉시
+     `READY`(`MERGED`/`ALREADY_UPLOADED`)로 단축한다. 신규 업로드만 `staging/photos/<UUID>.jpg`에
+     Presigned PUT URL을 발급하며(단건 `presign` 10분, 일괄 `presign/batch` 6시간 만료), `complete`에서
+     R2 `HEAD` 검증 후 `photo_upload_sessions`를 `PROCESSING`으로 전이하며 `AsyncJob`으로 위 검사·중복
+     판별·품질/지문 분석·WebP 변환·최종 저장을 비동기 수행한 뒤 `staging` 객체를 삭제한다. 앱이 `complete`를
+     호출하지 않아도 `PhotoUploadSessionSweeper`가 R2에 올라온 파일을 확인해 `PROCESSING`으로 자동 전이하며,
+     만료 + 10분 유예가 지나도록 유효한 파일이 없으면 `FAILED`(`COMMON_001`)로 정리하고 잘못된 잔여 `staging`
+     객체를 삭제한다.
 5. **저장(트랜잭션)**: 3번과 같은 순서로 잠그고 모든 조건을 다시 확인한 뒤 `ImageAsset`, `Photo`(`READY`),
    `PhotoUploader`를 저장한다. 업로드하는 동안 다른 요청이 같은 사진을 먼저 저장했으면 합치기로 처리한다.
 6. 올린 R2 객체가 쓰이지 않으면(합치기·실패) 원본과 썸네일을 삭제한다. 커밋 결과가 불확실한 실패에서는

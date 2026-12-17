@@ -117,3 +117,57 @@ data class PhotoUploadStatusResponse(
 data class PhotoUploadStatusListResponse(
     val uploads: List<PhotoUploadStatusResponse>
 )
+
+data class PhotoPresignBatchRequest(
+    val uploadBatchId: UUID,
+    val photos: List<PhotoPresignBatchItemRequest>
+)
+
+data class PhotoPresignBatchItemRequest(
+    val clientKey: String,
+    val contentType: String,
+    val contentLength: Long,
+    val fileHash: String? = null,
+    val capturedDate: LocalDate? = null,
+    val capturedTime: LocalTime? = null,
+    val originalFileHash: String? = null,
+    val capturedUtcOffset: String? = null,
+    val sourceType: String? = null,
+    val capturedMillis: String? = null,
+    val deviceModel: String? = null
+) {
+    fun toMetadataInput(uploadBatchId: UUID): PhotoUploadMetadataInput =
+        PhotoPresignRequest(
+            uploadBatchId = uploadBatchId,
+            contentType = contentType,
+            contentLength = contentLength,
+            fileHash = fileHash,
+            capturedDate = capturedDate,
+            capturedTime = capturedTime,
+            originalFileHash = originalFileHash,
+            capturedUtcOffset = capturedUtcOffset,
+            sourceType = sourceType,
+            capturedMillis = capturedMillis,
+            deviceModel = deviceModel
+        )
+}
+
+data class PhotoPresignBatchItemResponse(
+    val clientKey: String,
+    val status: PhotoUploadSessionStatus,
+    val uploadId: UUID? = null,
+    val presignedUrl: String? = null,
+    val headers: Map<String, String>? = null,
+    val expiresAt: Instant? = null,
+    val photoId: Long? = null,
+    val result: PhotoUploadKind? = null,
+    val errorCode: String? = null
+)
+
+data class PhotoPresignBatchResponse(
+    val results: List<PhotoPresignBatchItemResponse>
+)
+
+data class PhotoCompleteBatchRequest(
+    val uploadIds: List<UUID>
+)

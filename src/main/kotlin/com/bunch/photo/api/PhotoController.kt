@@ -1,9 +1,12 @@
 package com.bunch.photo.api
 
 import com.bunch.global.common.ApiResponse
+import com.bunch.photo.api.dto.PhotoCompleteBatchRequest
 import com.bunch.photo.api.dto.PhotoCompleteRequest
 import com.bunch.photo.api.dto.PhotoDateChangeRequest
 import com.bunch.photo.api.dto.PhotoDeleteRequest
+import com.bunch.photo.api.dto.PhotoPresignBatchRequest
+import com.bunch.photo.api.dto.PhotoPresignBatchResponse
 import com.bunch.photo.api.dto.PhotoPresignRequest
 import com.bunch.photo.api.dto.PhotoPresignResponse
 import com.bunch.photo.api.dto.PhotoUploadMetadataInput
@@ -62,6 +65,14 @@ class PhotoController(
         )
     }
 
+    @PostMapping("/presign/batch")
+    fun presignBatch(
+        @AuthenticationPrincipal userId: String,
+        @PathVariable bunchId: Long,
+        @RequestBody request: PhotoPresignBatchRequest
+    ): ApiResponse<PhotoPresignBatchResponse> =
+        ApiResponse.ok(photoService.presignUploadBatch(userId.toLong(), bunchId, request))
+
     @PostMapping("/complete")
     fun complete(
         @AuthenticationPrincipal userId: String,
@@ -69,6 +80,14 @@ class PhotoController(
         @RequestBody request: PhotoCompleteRequest
     ): ApiResponse<PhotoUploadStatusResponse> =
         ApiResponse.ok(photoService.completeUpload(userId.toLong(), bunchId, request.uploadId))
+
+    @PostMapping("/complete/batch")
+    fun completeBatch(
+        @AuthenticationPrincipal userId: String,
+        @PathVariable bunchId: Long,
+        @RequestBody request: PhotoCompleteBatchRequest
+    ): ApiResponse<PhotoUploadStatusListResponse> =
+        ApiResponse.ok(photoService.completeUploadBatch(userId.toLong(), bunchId, request.uploadIds))
 
     @GetMapping("/uploads/{uploadId}")
     fun uploadStatus(
