@@ -7,8 +7,6 @@ import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
-import com.bunch.global.image.PhotoImageStorage
-import com.bunch.global.image.ProfileImageStorage
 import com.bunch.global.oidc.AppleTokenRevoker
 import com.bunch.global.oidc.AuthProvider
 import com.bunch.global.redis.RefreshTokenRepository
@@ -80,12 +78,6 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var contentReports: SocialContentReportService
-
-    @MockitoBean
-    private lateinit var profileImages: ProfileImageStorage
-
-    @MockitoBean
-    private lateinit var photoImages: PhotoImageStorage
 
     @MockitoBean
     private lateinit var apple: AppleTokenRevoker
@@ -205,13 +197,84 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `the session is kept and works again once the suspension is over`() {
+    fun `suspended members can read four-field suspension info while normal members get null`() {
+        val normal = member()
+        ask(signIn(normal), get("/api/v1/members/me/suspension"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data").isEmpty)
+            .andExpect(jsonPath("$.error").isEmpty)
+
+        val reasons = listOf("SPAM", "INAPPROPRIATE", "HARASSMENT", "PERSONAL_INFORMATION", "OTHER")
+        reasons.forEachIndexed { index, reason ->
+            val target = member()
+            val started = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS)
+            val period = if (index % 2 == 0) "DAYS_7" else "DAYS_30"
+            val ends = started.plus(if (period == "DAYS_7") 7L else 30L, ChronoUnit.DAYS)
+            suspend(target, ends, startedAt = started, period = period, reason = reason)
+
+            val response = ask(signIn(target), get("/api/v1/members/me/suspension"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.success").value(true))
+                .andReturn()
+                .response
+                .getContentAsString(Charsets.UTF_8)
+            val data = mapper.readTree(response)["data"]
+            assertThat(data.fieldNames().asSequence().toSet())
+                .containsExactlyInAnyOrder("type", "reason", "startedAt", "endsAt")
+            assertThat(data["type"].asText()).isEqualTo("TEMPORARY")
+            assertThat(data["reason"].asText()).isEqualTo(reason)
+            assertThat(Instant.parse(data["startedAt"].asText())).isEqualTo(started)
+            assertThat(Instant.parse(data["endsAt"].asText())).isEqualTo(ends)
+            assertThat(data.has("memo")).isFalse()
+        }
+
+        val permanentMember = member()
+        val started = Instant.now().minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS)
+        suspend(permanentMember, null, startedAt = started, period = "PERMANENT", reason = "OTHER")
+        val permanentBody = ask(signIn(permanentMember), get("/api/v1/members/me/suspension"))
+            .andExpect(status().isOk)
+            .andReturn()
+            .response
+            .getContentAsString(Charsets.UTF_8)
+        val permanentData = mapper.readTree(permanentBody)["data"]
+        assertThat(permanentData.fieldNames().asSequence().toSet())
+            .containsExactlyInAnyOrder("type", "reason", "startedAt", "endsAt")
+        assertThat(permanentData["type"].asText()).isEqualTo("PERMANENT")
+        assertThat(permanentData["reason"].asText()).isEqualTo("OTHER")
+        assertThat(Instant.parse(permanentData["startedAt"].asText())).isEqualTo(started)
+        assertThat(permanentData["endsAt"].isNull).isTrue()
+
+        val withdrawn = member()
+        val stalePair = signIn(withdrawn)
+        jdbc.update("UPDATE members SET account_status = 'WITHDRAWN' WHERE id = ?", withdrawn)
+        ask(stalePair, get("/api/v1/members/me/suspension"))
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.error.code").value("AUTH_001"))
+        assertThat(sessions.isActive(tokens.getSessionId(stalePair.accessToken), withdrawn)).isFalse()
+    }
+
+    @Test
+    fun `suspended members can reissue normal sessions and regain full access once the suspension is over`() {
         val released = member()
         val expired = member()
         val pairs = listOf(released, expired).map { signIn(it) }
         suspend(released, null)
         suspend(expired, Instant.now().plus(1, ChronoUnit.DAYS))
-        pairs.forEach { reissue(it).andExpect(status().isForbidden) }
+
+        val rotatedPairs = pairs.map { pair ->
+            val body = reissue(pair)
+                .andExpect(status().isOk)
+                .andReturn()
+                .response
+                .getContentAsString(Charsets.UTF_8)
+            val data = mapper.readTree(body)["data"]
+            val rotated = TokenPair(data["accessToken"].asText(), data["refreshToken"].asText())
+            ask(rotated, get("/api/v1/members/me/suspension")).andExpect(status().isOk)
+            refusal(onboarding(rotated))
+            refusal(ask(rotated, post("/api/v1/auth/ws-token")))
+            rotated
+        }
 
         jdbc.update("UPDATE member_suspensions SET released_at = now() WHERE member_id = ?", released)
         jdbc.update(
@@ -220,7 +283,10 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
             expired
         )
 
-        pairs.forEach {
+        rotatedPairs.forEach {
+            ask(it, get("/api/v1/members/me/suspension"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.data").isEmpty)
             onboarding(it).andExpect(status().isOk)
             reissue(it).andExpect(status().isOk)
         }
@@ -425,15 +491,17 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `unauthenticated and revoked sessions cannot reach withdrawal routes`() {
+    fun `unauthenticated and revoked sessions cannot reach suspension or withdrawal routes`() {
         val target = member()
         val pair = signIn(target)
         suspend(target, null, period = "PERMANENT")
         sessions.delete(tokens.getSessionId(pair.accessToken), target)
 
         listOf(
+            mvc.perform(get("/api/v1/members/me/suspension")),
             mvc.perform(get("/api/v1/members/me/withdrawal/check")),
             mvc.perform(post("/api/v1/members/me/withdrawal")),
+            ask(pair, get("/api/v1/members/me/suspension")),
             ask(pair, get("/api/v1/members/me/withdrawal/check")),
             ask(pair, post("/api/v1/members/me/withdrawal"))
         ).forEach {

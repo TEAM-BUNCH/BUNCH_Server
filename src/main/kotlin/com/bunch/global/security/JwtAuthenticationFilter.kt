@@ -77,12 +77,13 @@ class JwtAuthenticationFilter(
         filterChain.doFilter(request, response)
     }
 
-    // An already-authenticated suspended member may log out or withdraw. Login and reissue are checked by AuthService.
+    // An already-authenticated suspended member may read their suspension, log out, or withdraw.
+    // Login and reissue return normal sessions and are checked by AuthService.
     private fun passesSuspension(request: HttpServletRequest): Boolean {
         val method = request.method
         val path = request.requestURI
         return when (method) {
-            "GET" -> path == WITHDRAWAL_CHECK_PATH
+            "GET" -> path == SUSPENSION_PATH || path == WITHDRAWAL_CHECK_PATH
             "POST" -> path == LOGOUT_PATH ||
                 path == REISSUE_PATH ||
                 path in LOGIN_PATHS ||
@@ -111,6 +112,7 @@ class JwtAuthenticationFilter(
             "${AUTH_PATH}google/login",
             "${AUTH_PATH}kakao/login"
         )
+        const val SUSPENSION_PATH = "/api/v1/members/me/suspension"
         const val WITHDRAWAL_PATH = "/api/v1/members/me/withdrawal"
         const val WITHDRAWAL_CHECK_PATH = "$WITHDRAWAL_PATH/check"
     }

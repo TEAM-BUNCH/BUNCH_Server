@@ -155,6 +155,7 @@ class JwtAuthenticationFilterTest {
 
         val allowed = listOf(
             "POST" to "/api/v1/auth/logout",
+            "GET" to "/api/v1/members/me/suspension",
             "GET" to "/api/v1/members/me/withdrawal/check",
             "POST" to "/api/v1/members/me/withdrawal"
         )
@@ -187,6 +188,8 @@ class JwtAuthenticationFilterTest {
         val refused = listOf(
             "GET" to "/api/v1/auth/logout",
             "GET" to "/api/v1/auth/reissue",
+            "POST" to "/api/v1/members/me/suspension",
+            "DELETE" to "/api/v1/members/me/suspension",
             "POST" to "/api/v1/members/me/withdrawal/check",
             "GET" to "/api/v1/members/me/withdrawal",
             "DELETE" to "/api/v1/members/me/withdrawal",
@@ -220,21 +223,31 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    fun `revoked session on withdrawal remains unauthenticated without consulting suspension check`() {
+    fun `revoked session on suspension and withdrawal routes remains unauthenticated without consulting suspension check`() {
         val guard = mock(MemberSuspensionCheck::class.java)
         val suspensionFilter = JwtAuthenticationFilter(tokens, sessions, objectMapper, guard)
         val pair = tokens.generateToken(7, "ROLE_USER")
         val sid = tokens.getSessionId(pair.accessToken)
         `when`(sessions.isActive(sid, 7)).thenReturn(false)
-        val req = MockHttpServletRequest("POST", "/api/v1/members/me/withdrawal")
-        req.addHeader("Authorization", "Bearer ${pair.accessToken}")
 
-        suspensionFilter.doFilter(req, response, chain)
+        listOf(
+            "GET" to "/api/v1/members/me/suspension",
+            "GET" to "/api/v1/members/me/withdrawal/check",
+            "POST" to "/api/v1/members/me/withdrawal"
+        ).forEach { (method, path) ->
+            SecurityContextHolder.clearContext()
+            val req = MockHttpServletRequest(method, path)
+            req.addHeader("Authorization", "Bearer ${pair.accessToken}")
+            val res = MockHttpServletResponse()
+            val localChain = mock(FilterChain::class.java)
 
-        assertNull(SecurityContextHolder.getContext().authentication)
-        verify(sessions).isActive(sid, 7)
+            suspensionFilter.doFilter(req, res, localChain)
+
+            assertNull(SecurityContextHolder.getContext().authentication)
+            verify(localChain).doFilter(req, res)
+        }
+        verify(sessions, times(3)).isActive(sid, 7)
         verifyNoInteractions(guard)
-        verify(chain).doFilter(req, response)
     }
 
     @Test

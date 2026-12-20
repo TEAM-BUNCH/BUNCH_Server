@@ -218,23 +218,24 @@ class AuthServiceTest {
     }
 
     @Test
-    fun `a suspended member can neither log in nor reissue and keeps the session`() {
+    fun `a suspended active member can log in and reissue a normal session but cannot issue WS tokens`() {
         val member = Member(id = 1)
         `when`(registry.findOrCreate(AuthProvider.GOOGLE, "subject")).thenReturn(member)
         `when`(members.findById(1)).thenReturn(Optional.of(member))
-        val pair = tokens.generateToken(1, "ROLE_USER")
-        refresh.save(tokens.getSessionId(pair.accessToken), 1, pair.refreshToken, 100)
-        val before = refresh.values.toMap()
         doThrow(BusinessException(ErrorCode.MEMBER_SUSPENDED)).`when`(suspensions).requireNotSuspended(1)
 
-        listOf<() -> Unit>(
-            { service.login(AuthProvider.GOOGLE, "suspended") },
-            { service.reissue(pair.refreshToken) }
-        ).forEach {
-            assertEquals(ErrorCode.MEMBER_SUSPENDED, assertThrows(BusinessException::class.java) { it() }.errorCode)
-        }
+        val loggedIn = service.login(AuthProvider.GOOGLE, "suspended")
+        val sid = tokens.getSessionId(loggedIn.accessToken)
+        assertTrue(refresh.isActive(sid, 1))
 
-        assertEquals(before, refresh.values)
+        val rotated = service.reissue(loggedIn.refreshToken)
+        assertEquals(sid, tokens.getSessionId(rotated.refreshToken))
+        assertTrue(refresh.isActive(sid, 1))
+
+        assertEquals(
+            ErrorCode.MEMBER_SUSPENDED,
+            assertThrows(BusinessException::class.java) { service.issueWsToken(1, sid) }.errorCode
+        )
     }
 
     private fun assertUnauthorized(action: () -> Unit) {

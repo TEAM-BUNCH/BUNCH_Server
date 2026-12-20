@@ -96,25 +96,33 @@ OS 팝업과 소셜 인증은 네이티브가 실행하고 WebView는 상태를 
 같은 계정의 여러 기기 동시 로그인은 이슈 #5의 세션별 토큰 정책으로 처리한다.
 
 <a id="member-suspension"></a>
-## 이용 정지 회원 — #292
+## 이용 정지 회원 — #292 (1번 방식 반영)
 
-어드민 기능명세 9.3.19 로직 4. 응답 방식은 프론트와 정했다(2026-12-02).
+어드민 기능명세 9.3.19 로직 4 및 2026-12-20/21 정책 변경(정상 본인 확인 후 기존 일반 세션 발급·재발급 + 기본 차단 + 본인 전용 제한 정보 조회).
 
-- 정지 중인 회원의 인증 요청, 로그인, 토큰 재발급은 `403 USER_008`이다. 401은 쓰지 않는다.
-- `error.detail`은 `{reason, endsAt}`이다. `reason`은 정지에 기록한 사유(`SPAM`, `INAPPROPRIATE`, `HARASSMENT`,
-  `PERSONAL_INFORMATION`, `OTHER`), `endsAt`은 종료 시각이며 영구 정지면 `null`이다. 내부 메모는 주지 않는다.
-- 정지 중인 회원의 기존 활성 세션에서 로그아웃(`POST /api/v1/auth/logout`), 탈퇴 확인(`GET /api/v1/members/me/withdrawal/check`),
-  탈퇴 요청(`POST /api/v1/members/me/withdrawal`)은 HTTP 메서드·정확한 경로 기준으로 허용한다. 그 외 API와
-  앱을 열 때의 첫 호출 `GET /api/v1/members/me/onboarding`, `POST /api/v1/auth/ws-token`은 `403 USER_008`이다.
-- 세션과 refresh token은 지우지 않는다. 해제하거나 종료 시각이 지나면 그대로 다시 쓴다.
-- 내부 도메인 모델·조회(`MemberSuspensionInfo`, `MemberSuspensionGuard.activeInfo`)는 유형(`TEMPORARY`/`PERMANENT`),
-  사유 코드, 시작 시각, 종료 시각(영구는 `null`) 네 값을 제공한다. 기존 `403 USER_008`의 `error.detail`은 구버전 호환을 위해
-  `{reason, endsAt}` 두 필드를 유지한다.
-- 로그인·재발급·제한 정보 조회의 최종 클라이언트 계약 및 토큰 종류, 번치 메인 관리자 권한 이전 허용(번치/소속 경계)은
-  별도 확정·후속 작업으로 대기 중이다.
+- 정지 중인 `ACTIVE` 회원은 소셜 로그인(`POST /api/v1/auth/{provider}/login`)과 토큰 재발급(`POST /api/v1/auth/reissue`)으로
+  기존 일반 세션을 발급·갱신한다(새 토큰 종류·별도 인증 체계 없음). `WITHDRAWN`·비활성 계정은 계속 `401 AUTH_001`이다.
+- 본인 제한 정보 조회는 `GET /api/v1/members/me/suspension`으로 제공한다.
+  - 제한 중이면 `200` `data: {type, reason, startedAt, endsAt}`를 반환한다(`type`: `TEMPORARY`/`PERMANENT`,
+    `reason`: 사유 코드 5종, `endsAt`: 영구면 `null`, 내부 메모 미노출).
+  - 제한 중이 아닌 `ACTIVE` 회원은 `200` `data: null`을 반환한다.
+  - 탈퇴(`WITHDRAWN`)·없는 계정은 `401 AUTH_001`이며 해당 세션을 삭제한다.
+- 활성 세션의 제한 회원이 호출할 수 있는 API는 HTTP 메서드·정확한 경로 기준으로 아래뿐이다:
+  - `GET /api/v1/members/me/suspension`
+  - `POST /api/v1/auth/logout`
+  - `GET /api/v1/members/me/withdrawal/check`
+  - `POST /api/v1/members/me/withdrawal`
+  - 공개 인증 경로(`POST /api/v1/auth/{apple,google,kakao}/login`, `POST /api/v1/auth/reissue`)는 `AuthService`가 처리한다.
+- 그 외 모든 API(`GET /api/v1/members/me/onboarding`, `POST /api/v1/auth/ws-token` 등)는 `403 USER_008`이다.
+  구버전 호환을 위해 `error.detail`은 `{reason, endsAt}` 두 필드를 유지한다(내부 메모 미노출).
+- `AuthService.issueWsToken`도 서비스 계층에서 정지 여부를 검사해 `403 USER_008`로 거절한다.
+- 번치 메인 관리자 권한 이전(`GET /api/v1/bunches/{id}/memberships`, `POST /api/v1/bunches/{id}/owner-transfer`) 허용은
+  번치·소속 도메인의 소유권/대상 조건 확인 후 별도 연동한다(현재 필터에서는 차단 유지).
 - 실시간 연결(STOMP `CONNECT`)은 받지 않고, 이미 연결된 것은 다음에 보내는 프레임에서 끊는다.
   아무것도 보내지 않는 연결이 구독 중인 메시지는 그때까지 전달될 수 있다.
 - 인증 요청마다 `member_suspensions`를 조회한다. 조회에 실패하면 `AUTH_018/503`이다.
+- **구버전 클라이언트 호환성 유의**: `TEAM-BUNCH/BUNCH_Client`의 `main`/`develop`은 `USER_008` 분기가 없고
+  로그인 `200` 응답 시 httpOnly 쿠키를 저장하므로, 제한 회원 로그인 `200` 전환 배포 전 클라이언트 분기 반영 또는 배포 순서 조율이 필요하다.
 - 정지 안내 화면은 앱이 만든다. 정지·해제 푸시(9.3.20)는 이 범위가 아니다.
 
 <a id="auth-entry"></a>
