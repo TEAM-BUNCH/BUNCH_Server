@@ -35,7 +35,7 @@ B는 페이지·FOLLOWING/PUBLIC 경계를 넘는 누적 번들 수로 slots를 
 선택한 장소들의 현재 번치 핀 상태는 G의 findForPlaces 배치 API로 조회한다.
 
 광고 응답: `{id, name, introduction, locationGuide, photoUrl, tags, externalLink, place,
-pinned, pinId, canPin}`, place는 `{provider, externalId, name, address}`다.
+pinned, pinId, canPin, likeCount, likedByCurrentBunch}`, place는 `{provider, externalId, name, address}`다.
 `locationGuide`(위치 안내)는 #283에서 추가했고 이전 광고는 null이다. 올린 사진의 `photoUrl`은 서명 URL이다.
 외부 링크는 null이면 동작 없음. 소속 0개는 조회 가능하며 canPin=false다.
 현재 ACTIVE 계정·가입 완료를 매 요청 검사한다.
@@ -55,6 +55,14 @@ pinned, pinId, canPin}`, place는 `{provider, externalId, name, address}`다.
   두 API는 본문 없이 200/data=null이며 호출마다 1회 센다. 외부 링크가 없는 광고의 클릭은 세지 않는다.
   보이지 않는 광고(노출 중이 아니거나 내가 숨긴 광고)는 `RESOURCE_001/404`다. 소속 0개도 호출할 수 있다.
   수치는 [어드민 번치 스팟](admin-spot.md)이 집계한다. 「노출」로 볼 화면 기준은 앱과 정한다.
+- `PUT`·`DELETE /api/v1/feed/advertisements/{advertisementId}/like`(#332): 본문 없이 좋아요를 누르고 취소한다.
+  응답은 `{advertisementId, likeCount, likedByCurrentBunch}`다.
+  현재 번치 명의이며 번치는 광고 하나에 한 번만 누를 수 있다. 같은 요청을 반복해도 200이고 한 번만 반영한다.
+  현재 번치 멤버 누구나 다른 멤버가 누른 것도 취소할 수 있다.
+  `likeCount`는 누른 번치 수이며 어느 번치가 보든 같다(차단·이용 제한으로 빼지 않는다).
+  좋아요는 광고 단위다. 광고 선택·콕과 무관하고 알림을 보내지 않는다. 누른 회원은 저장하지 않는다.
+  보이지 않는 광고는 `RESOURCE_001/404`, 소속 0개는 `BUNCH_010/409`,
+  이용 제한 중인 현재 번치는 `BUNCH_012/403`이다. 저장은 `feed_advertisement_likes`(V73)다.
 - `PUT /api/v1/feed/advertisements/{advertisementId}/pin`: 본문 없이 실제 광고 장소를 콕.
   H가 회원→서버 현재 번치→실제 광고 행 순서로 잠근다.
   번치 잠금 뒤 refresh·현재 ACTIVE 소속을 재검사하고 광고 활성·개인 숨김을 검증한 뒤

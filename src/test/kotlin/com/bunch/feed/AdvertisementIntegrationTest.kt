@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.http.MediaType
@@ -469,6 +470,90 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         assertThat(pinnedCard.place.address).isNull()
         assertThat(pinnedCard.pinned).isTrue()
         assertThat(pinnedCard.pinId).isEqualTo(pinId)
+    }
+
+    @Test
+    fun `a bunch likes an advertisement once and any of its members can take it back`() {
+        val owner = member()
+        val bunch = create(owner).id
+        val colleague = member()
+        join(colleague, issue(owner, bunch))
+        val other = member()
+        create(other)
+        val ad = advertisement()
+        val notificationsBefore = count("notifications")
+
+        advertisements.like(owner, ad)
+        val again = advertisements.like(colleague, ad)
+
+        assertThat(again.likeCount).isEqualTo(1)
+        assertThat(again.likedByCurrentBunch).isTrue()
+        assertThat(advertisements.read(other, ad).likeCount).isEqualTo(1)
+        assertThat(advertisements.read(other, ad).likedByCurrentBunch).isFalse()
+        assertThat(advertisements.like(other, ad).likeCount).isEqualTo(2)
+
+        val cancelled = advertisements.unlike(colleague, ad)
+
+        assertThat(cancelled.likeCount).isEqualTo(1)
+        assertThat(cancelled.likedByCurrentBunch).isFalse()
+        assertThat(advertisements.unlike(colleague, ad).likeCount).isEqualTo(1)
+        assertThat(count("feed_advertisement_likes")).isEqualTo(1)
+        assertThat(count("notifications")).isEqualTo(notificationsBefore)
+    }
+
+    @Test
+    fun `likes follow the current bunch and are seen by a member without a bunch`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+        advertisements.like(actor, ad)
+
+        create(actor)
+        val visitor = member()
+
+        assertThat(advertisements.read(actor, ad).likedByCurrentBunch).isFalse()
+        assertThat(advertisements.read(visitor, ad).likeCount).isEqualTo(1)
+        assertThat(advertisements.read(visitor, ad).likedByCurrentBunch).isFalse()
+        assertError(ErrorCode.CURRENT_BUNCH_REQUIRED) { advertisements.like(visitor, ad) }
+        assertError(ErrorCode.CURRENT_BUNCH_REQUIRED) { advertisements.unlike(visitor, ad) }
+    }
+
+    @Test
+    fun `the feed card carries likes and hidden or ended advertisements cannot be liked`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+        val ended = advertisement(active = false, externalId = "ended")
+        advertisements.like(actor, ad)
+
+        val card = advertisements.selectForFeed(actor, 4, listOf(4), null).placements.single().advertisement
+
+        assertThat(card.likeCount).isEqualTo(1)
+        assertThat(card.likedByCurrentBunch).isTrue()
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.like(actor, ended) }
+        advertisements.hide(actor, ad)
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.like(actor, ad) }
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.unlike(actor, ad) }
+    }
+
+    @Test
+    fun `concurrent likes of one bunch are kept once and served over HTTP`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+
+        concurrently(List(6) { { advertisements.like(actor, ad) } }).forEach { it.getOrThrow() }
+
+        assertThat(count("feed_advertisement_likes")).isEqualTo(1)
+        val access = bearer(actor)
+        mvc.perform(put("/api/v1/feed/advertisements/$ad/like").header("Authorization", access))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.likeCount").value(1))
+            .andExpect(jsonPath("$.data.likedByCurrentBunch").value(true))
+        mvc.perform(delete("/api/v1/feed/advertisements/$ad/like").header("Authorization", access))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.likeCount").value(0))
+            .andExpect(jsonPath("$.data.likedByCurrentBunch").value(false))
     }
 
     private fun bearer(memberId: Long): String {

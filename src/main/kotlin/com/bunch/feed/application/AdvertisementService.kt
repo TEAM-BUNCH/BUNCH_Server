@@ -6,6 +6,7 @@ import com.bunch.feed.domain.Advertisement
 import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.feed.domain.AdvertisementRepository
 import com.bunch.feed.api.dto.AdvertisementBatchResponse
+import com.bunch.feed.api.dto.AdvertisementLikeResponse
 import com.bunch.feed.api.dto.AdvertisementPlacement
 import com.bunch.feed.api.dto.AdvertisementResponse
 import com.bunch.global.exception.BusinessException
@@ -114,15 +115,26 @@ class AdvertisementService(
     @Transactional
     fun pin(userId: Long, advertisementId: Long): KokResponse {
         positive(advertisementId)
-        // Lock in member -> current bunch -> advertisement order; G reenters the first two locks.
-        lockMember(userId)
-        val actorBunchId = access.requireActor(userId).bunch.id
-        val bunch = bunches.findLocked(actorBunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
-        entityManager.refresh(bunch)
-        if (access.requireActor(userId).bunch.id != actorBunchId) fail(ErrorCode.FORBIDDEN)
+        // G reenters the member and bunch locks.
+        lockActingBunch(userId)
         val advertisement = locked(advertisementId)
         requireVisible(userId, advertisement)
         return pins.pinAdvertisement(userId, advertisement.id, advertisement.place())
+    }
+
+    /** A bunch likes an advertisement once, whoever of its members presses (feed 6.1.5). */
+    @Transactional
+    fun like(userId: Long, advertisementId: Long): AdvertisementLikeResponse {
+        val bunchId = actingBunchFor(userId, advertisementId)
+        advertisements.like(bunchId, advertisementId)
+        return likeResponse(bunchId, advertisementId)
+    }
+
+    @Transactional
+    fun unlike(userId: Long, advertisementId: Long): AdvertisementLikeResponse {
+        val bunchId = actingBunchFor(userId, advertisementId)
+        advertisements.unlike(bunchId, advertisementId)
+        return likeResponse(bunchId, advertisementId)
     }
 
     @Transactional
@@ -150,6 +162,7 @@ class AdvertisementService(
             pins.findForPlaces(bunchId, places.values.distinctBy { it.provider to it.externalId })
                 .associateBy { it.provider to it.externalId }
         }.orEmpty()
+        val likes = likesOf(currentBunchId, places.keys)
         return rows.associate { row ->
             val place = places.getValue(row.id)
             val pinId = existing[place.provider to place.externalId]?.id
@@ -164,9 +177,40 @@ class AdvertisementService(
                 place = place,
                 pinned = pinId != null,
                 pinId = pinId,
-                canPin = currentBunchId != null
+                canPin = currentBunchId != null,
+                likeCount = likes[row.id]?.likeCount ?: 0,
+                likedByCurrentBunch = likes[row.id]?.likedByCurrentBunch ?: false
             )
         }
+    }
+
+    private fun likesOf(currentBunchId: Long?, advertisementIds: Collection<Long>) =
+        advertisements.countLikes(currentBunchId, advertisementIds).associateBy { it.advertisementId }
+
+    private fun likeResponse(bunchId: Long, advertisementId: Long): AdvertisementLikeResponse {
+        val likes = likesOf(bunchId, listOf(advertisementId))[advertisementId]
+        return AdvertisementLikeResponse(
+            advertisementId = advertisementId,
+            likeCount = likes?.likeCount ?: 0,
+            likedByCurrentBunch = likes?.likedByCurrentBunch ?: false
+        )
+    }
+
+    private fun actingBunchFor(userId: Long, advertisementId: Long): Long {
+        positive(advertisementId)
+        val bunchId = lockActingBunch(userId)
+        requireVisible(userId, locked(advertisementId))
+        return bunchId
+    }
+
+    // Lock in member -> current bunch -> advertisement order.
+    private fun lockActingBunch(userId: Long): Long {
+        lockMember(userId)
+        val actorBunchId = access.requireActor(userId).bunch.id
+        val bunch = bunches.findLocked(actorBunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
+        entityManager.refresh(bunch)
+        if (access.requireActor(userId).bunch.id != actorBunchId) fail(ErrorCode.FORBIDDEN)
+        return actorBunchId
     }
 
     private fun photoUrl(advertisement: Advertisement): String =

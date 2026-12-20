@@ -96,6 +96,9 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
             .andExpect(jsonPath("$.error.detail.permanent").value(true))
         send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.bunch}/last-used")
             .refused(ErrorCode.BUNCH_SUSPENDED)
+        listOf(HttpMethod.PUT, HttpMethod.DELETE).forEach {
+            send(scene.mate, it, "/api/v1/feed/advertisements/1/like").refused(ErrorCode.BUNCH_SUSPENDED)
+        }
 
         release(scene.bunch)
         used.forEach { read(scene.mate, it).andExpect(status().isOk) }
