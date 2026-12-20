@@ -94,8 +94,9 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         send(scene.mate, HttpMethod.POST, "/api/v1/bunches/${scene.bunch}/invitations")
             .refused(ErrorCode.BUNCH_SUSPENDED)
             .andExpect(jsonPath("$.error.detail.permanent").value(true))
-        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.bunch}/last-used")
-            .refused(ErrorCode.BUNCH_SUSPENDED)
+        // Switching to it stays open for the tap on the suspension push (5.12.2); the rest stays closed.
+        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.bunch}/last-used").andExpect(status().isOk)
+        used.forEach { read(scene.mate, it).refused(ErrorCode.BUNCH_SUSPENDED) }
 
         release(scene.bunch)
         used.forEach { read(scene.mate, it).andExpect(status().isOk) }

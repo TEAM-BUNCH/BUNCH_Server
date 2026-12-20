@@ -16,6 +16,7 @@ import com.bunch.notification.api.dto.NotificationItem
 import com.bunch.notification.api.dto.NotificationOpen
 import com.bunch.notification.api.dto.NotificationPage
 import com.bunch.notification.api.dto.NotificationRead
+import com.bunch.notification.api.dto.PublishedDraft
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.notification.api.dto.NotificationUnread
 import com.bunch.social.domain.SocialComment
@@ -82,8 +83,20 @@ class NotificationService(
         members.findById(memberId).orElseThrow { BusinessException(ErrorCode.USER_NOT_FOUND) }.requireCompleted()
         val notification = owned(memberId, bunchId, id)
         val readAt = markRead(notification)
-        val available = available(memberId, notification.target)
-        return NotificationOpen(id, readAt, available, notification.target.takeIf { available })
+        val target = notification.target
+        val publishedDraft = publishedDraft(memberId, target)
+        val available = publishedDraft != null || available(memberId, target)
+        return NotificationOpen(id, readAt, available, target.takeIf { available }, publishedDraft)
+    }
+
+    // A published draft cannot be edited any more, so the app is told where it went instead (5.12.2).
+    // Anyone of the bunch who may see the published bundle may follow it, taking part in the draft or not.
+    private fun publishedDraft(memberId: Long, target: NotificationTarget): PublishedDraft? {
+        if (target.kind != NotificationTargetKind.DRAFT || !hasMembership(memberId, target.bunchId)) return null
+        val bundle = target.bundleId?.let { bundles.findById(it).orElse(null) } ?: return null
+        if (bundle.status != BundleStatus.PUBLISHED || !publishedAccess.canOpen(memberId, target)) return null
+        val nickname = bundle.publishedBy?.let { members.findById(it).orElse(null)?.nickname }
+        return PublishedDraft(bundle.id, nickname)
     }
 
     private fun available(memberId: Long, target: NotificationTarget): Boolean {

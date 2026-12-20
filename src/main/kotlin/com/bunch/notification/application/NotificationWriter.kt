@@ -272,7 +272,7 @@ class NotificationWriter(
                 bunchId = inbox.first,
                 type = NotificationType.SOCIAL_COMMENT_CREATED,
                 dedupeKey = "SOCIAL_COMMENT_CREATED:$commentId",
-                title = if (inbox.second) "내 댓글에 답글이 달렸어요"
+                title = if (inbox.second) "${actorNickname}님이 내 댓글에 답글을 남겼어요"
                     else "${sourceBunch.name} 번치 ${actorNickname}님이 '${bundle.title}' 번들에 댓글을 남겼어요",
                 body = content.replace(Regex("[\\r\\n]+"), " "),
                 target = NotificationTarget(
