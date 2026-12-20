@@ -15,11 +15,28 @@ class MemberSuspensionStatusRepository(
     fun findActive(
         memberId: Long,
         now: Instant
-    ): MemberSuspensionNotice? = jdbc.query(
-        """SELECT reason, ends_at FROM member_suspensions
+    ): MemberSuspensionNotice? = findActiveInfo(memberId, now)?.toNotice()
+
+    /** Four-field suspension info for [memberId] at [now], or null. Admin memo is never selected. */
+    fun findActiveInfo(
+        memberId: Long,
+        now: Instant
+    ): MemberSuspensionInfo? = jdbc.query(
+        """SELECT period, reason, started_at, ends_at FROM member_suspensions
             WHERE member_id = :memberId AND released_at IS NULL AND (ends_at IS NULL OR ends_at > :now)""",
         MapSqlParameterSource("memberId", memberId).addValue("now", Timestamp.from(now))
     ) { row, _ ->
-        MemberSuspensionNotice(row.getString("reason"), row.getTimestamp("ends_at")?.toInstant())
+        val period = row.getString("period")
+        val type = when (period) {
+            "PERMANENT" -> MemberSuspensionType.PERMANENT
+            "DAYS_7", "DAYS_30" -> MemberSuspensionType.TEMPORARY
+            else -> throw IllegalStateException("Unknown member suspension period: $period")
+        }
+        MemberSuspensionInfo(
+            type = type,
+            reason = row.getString("reason"),
+            startedAt = row.getTimestamp("started_at").toInstant(),
+            endsAt = row.getTimestamp("ends_at")?.toInstant()
+        )
     }.singleOrNull()
 }

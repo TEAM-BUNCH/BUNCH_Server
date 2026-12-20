@@ -103,11 +103,15 @@ OS 팝업과 소셜 인증은 네이티브가 실행하고 WebView는 상태를 
 - 정지 중인 회원의 인증 요청, 로그인, 토큰 재발급은 `403 USER_008`이다. 401은 쓰지 않는다.
 - `error.detail`은 `{reason, endsAt}`이다. `reason`은 정지에 기록한 사유(`SPAM`, `INAPPROPRIATE`, `HARASSMENT`,
   `PERSONAL_INFORMATION`, `OTHER`), `endsAt`은 종료 시각이며 영구 정지면 `null`이다. 내부 메모는 주지 않는다.
-- 로그아웃(`POST /api/v1/auth/logout`)은 된다. 앱을 열 때의 첫 호출 `GET /api/v1/members/me/onboarding`도 403이다.
+- 정지 중인 회원의 기존 활성 세션에서 로그아웃(`POST /api/v1/auth/logout`), 탈퇴 확인(`GET /api/v1/members/me/withdrawal/check`),
+  탈퇴 요청(`POST /api/v1/members/me/withdrawal`)은 HTTP 메서드·정확한 경로 기준으로 허용한다. 그 외 API와
+  앱을 열 때의 첫 호출 `GET /api/v1/members/me/onboarding`, `POST /api/v1/auth/ws-token`은 `403 USER_008`이다.
 - 세션과 refresh token은 지우지 않는다. 해제하거나 종료 시각이 지나면 그대로 다시 쓴다.
-- 정지 중에는 탈퇴할 수 없다(기획 답변 2026-12-03). 탈퇴한 뒤 같은 소셜 계정으로 로그인하면 새 계정이 생겨
-  ([Entry와 소셜 인증](#auth-entry), 1.2.5) 정지를 벗어날 수 있고, 정지 회원에게는 탈퇴 화면(7.6.1)의 경로가 없다.
-  문의는 앱 밖의 창구로 받는다(서버 API 없음).
+- 내부 도메인 모델·조회(`MemberSuspensionInfo`, `MemberSuspensionGuard.activeInfo`)는 유형(`TEMPORARY`/`PERMANENT`),
+  사유 코드, 시작 시각, 종료 시각(영구는 `null`) 네 값을 제공한다. 기존 `403 USER_008`의 `error.detail`은 구버전 호환을 위해
+  `{reason, endsAt}` 두 필드를 유지한다.
+- 로그인·재발급·제한 정보 조회의 최종 클라이언트 계약 및 토큰 종류, 번치 메인 관리자 권한 이전 허용(번치/소속 경계)은
+  별도 확정·후속 작업으로 대기 중이다.
 - 실시간 연결(STOMP `CONNECT`)은 받지 않고, 이미 연결된 것은 다음에 보내는 프레임에서 끊는다.
   아무것도 보내지 않는 연결이 구독 중인 메시지는 그때까지 전달될 수 있다.
 - 인증 요청마다 `member_suspensions`를 조회한다. 조회에 실패하면 `AUTH_018/503`이다.

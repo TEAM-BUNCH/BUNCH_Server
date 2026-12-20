@@ -1,29 +1,54 @@
 package com.bunch.member
 
 import com.bunch.bunch.BunchIntegrationSupport
+import com.bunch.bunch.domain.Visibility
+import com.bunch.bundle.domain.Bundle
+import com.bunch.bundle.domain.BundleRepository
+import com.bunch.bundle.domain.BundleStatus
+import com.bunch.global.exception.BusinessException
+import com.bunch.global.exception.ErrorCode
+import com.bunch.global.image.PhotoImageStorage
+import com.bunch.global.image.ProfileImageStorage
+import com.bunch.global.oidc.AppleTokenRevoker
+import com.bunch.global.oidc.AuthProvider
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenPair
 import com.bunch.global.security.TokenProvider
+import com.bunch.member.application.MemberSuspensionGuard
+import com.bunch.member.application.SocialMemberRegistry
+import com.bunch.member.domain.MemberSuspensionType
+import com.bunch.social.api.dto.CreateSocialCommentRequest
+import com.bunch.social.api.dto.SocialContentReportRequest
+import com.bunch.social.application.SocialCommentService
+import com.bunch.social.application.SocialContentReportService
+import com.bunch.social.domain.BunchReportReason
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
+import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -41,33 +66,87 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var sessions: RefreshTokenRepository
 
+    @Autowired
+    private lateinit var suspensionGuard: MemberSuspensionGuard
+
+    @Autowired
+    private lateinit var registry: SocialMemberRegistry
+
+    @Autowired
+    private lateinit var bundles: BundleRepository
+
+    @Autowired
+    private lateinit var socialComments: SocialCommentService
+
+    @Autowired
+    private lateinit var contentReports: SocialContentReportService
+
+    @MockitoBean
+    private lateinit var profileImages: ProfileImageStorage
+
+    @MockitoBean
+    private lateinit var photoImages: PhotoImageStorage
+
+    @MockitoBean
+    private lateinit var apple: AppleTokenRevoker
+
     private val ownSessions = mutableListOf<Pair<String, Long>>()
+    private val extraMemberIds = mutableListOf<Long>()
 
     @AfterEach
     fun removeSessions() {
         ownSessions.forEach { (sessionId, memberId) -> sessions.delete(sessionId, memberId) }
         ownSessions.clear()
+        jdbc.update("DELETE FROM external_identity WHERE provider_subject LIKE 'suspended-access-%'")
+        jdbc.update("DELETE FROM push_jobs")
+        jdbc.update("DELETE FROM push_devices")
+        jdbc.update("DELETE FROM push_preferences")
+        jdbc.update("DELETE FROM bunch_access_notices")
+        jdbc.update("DELETE FROM bunch_action_requests")
         jdbc.update("DELETE FROM member_suspensions")
+        extraMemberIds.forEach { jdbc.update("DELETE FROM members WHERE id = ?", it) }
+        extraMemberIds.clear()
     }
 
     @Test
     fun `a suspended member is refused with the reason and the end whatever is asked`() {
         val member = member()
+        val other = member()
         val pair = signIn(member)
+        val bunch = create(member)
+        join(other, issue(member, bunch.id))
         onboarding(pair).andExpect(status().isOk)
         val end = Instant.now().plus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS)
         suspend(member, end)
 
+        val profilePart = MockMultipartFile(
+            "profile",
+            "",
+            "application/json",
+            """{"nickname":"새이름","imageAction":"KEEP"}""".toByteArray()
+        )
         listOf(
             onboarding(pair),
+            ask(pair, get("/api/v1/members/me")),
+            ask(pair, multipart(HttpMethod.PUT, "/api/v1/members/me/profile").file(profilePart)),
+            ask(pair, get("/api/v1/bunches/${bunch.id}/memberships")),
+            ask(
+                pair,
+                post("/api/v1/bunches/${bunch.id}/owner-transfer")
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"actorMembershipId":1,"targetMembershipId":2,"expectedMembershipVersion":1}""")
+            ),
             ask(pair, get("/api/v1/feed/advertisements/1")),
             ask(pair, post("/api/v1/auth/ws-token"))
         ).forEach {
             val error = refusal(it)
             assertThat(error["code"].asText()).isEqualTo("USER_008")
-            assertThat(error["detail"]["reason"].asText()).isEqualTo("SPAM")
-            assertThat(Instant.parse(error["detail"]["endsAt"].asText())).isEqualTo(end)
-            assertThat(error["detail"].has("memo")).isFalse()
+            val detail = error["detail"]
+            assertThat(detail.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("reason", "endsAt")
+            assertThat(detail["reason"].asText()).isEqualTo("SPAM")
+            assertThat(Instant.parse(detail["endsAt"].asText())).isEqualTo(end)
+            assertThat(detail.has("memo")).isFalse()
         }
     }
 
@@ -80,9 +159,49 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
 
         val detail = refusal(onboarding(pair))["detail"]
 
-        assertThat(detail.has("endsAt")).isTrue()
+        assertThat(detail.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("reason", "endsAt")
         assertThat(detail["endsAt"].isNull).isTrue()
         onboarding(signIn(other)).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `activeInfo returns four fields for temporary and permanent suspensions across all reasons`() {
+        val reasons = listOf("SPAM", "INAPPROPRIATE", "HARASSMENT", "PERSONAL_INFORMATION", "OTHER")
+        reasons.forEachIndexed { index, reason ->
+            val target = member()
+            val started = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS)
+            val period = if (index % 2 == 0) "DAYS_7" else "DAYS_30"
+            val ends = started.plus(if (period == "DAYS_7") 7L else 30L, ChronoUnit.DAYS)
+            suspend(target, ends, startedAt = started, period = period, reason = reason)
+
+            val info = suspensionGuard.activeInfo(target)
+            assertThat(info).isNotNull
+            assertThat(info!!.type).isEqualTo(MemberSuspensionType.TEMPORARY)
+            assertThat(info.reason).isEqualTo(reason)
+            assertThat(info.startedAt).isEqualTo(started)
+            assertThat(info.endsAt).isEqualTo(ends)
+        }
+
+        val permanentMember = member()
+        val started = Instant.now().minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS)
+        suspend(permanentMember, null, startedAt = started, period = "PERMANENT", reason = "OTHER")
+        val permanent = suspensionGuard.activeInfo(permanentMember)
+        assertThat(permanent).isNotNull
+        assertThat(permanent!!.type).isEqualTo(MemberSuspensionType.PERMANENT)
+        assertThat(permanent.reason).isEqualTo("OTHER")
+        assertThat(permanent.startedAt).isEqualTo(started)
+        assertThat(permanent.endsAt).isNull()
+
+        val released = member()
+        suspend(released, Instant.now().plus(7, ChronoUnit.DAYS))
+        jdbc.update("UPDATE member_suspensions SET released_at = now() WHERE member_id = ?", released)
+        assertThat(suspensionGuard.activeInfo(released)).isNull()
+
+        val expired = member()
+        val pastStart = Instant.now().minus(8, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        val pastEnd = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        suspend(expired, pastEnd, startedAt = pastStart, period = "DAYS_7", reason = "SPAM")
+        assertThat(suspensionGuard.activeInfo(expired)).isNull()
     }
 
     @Test
@@ -120,6 +239,209 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         onboarding(pair).andExpect(status().isUnauthorized)
     }
 
+    @Test
+    fun `temporary and permanent suspended members can withdraw keeping records and re-signup fresh`() {
+        listOf("DAYS_7", "DAYS_30", "PERMANENT").forEach { period ->
+            val target = member()
+            val otherOwner = member()
+            val reporter = member()
+            val subject = "suspended-access-$period-$target"
+            identity(target, "KAKAO", subject)
+
+            val soloBunch = create(target)
+            val otherBunch = create(otherOwner)
+            jdbc.update("UPDATE bunches SET visibility = 'PUBLIC' WHERE id = ?", otherBunch.id)
+            join(target, issue(otherOwner, otherBunch.id))
+            val reporterBunch = create(reporter)
+            jdbc.update("UPDATE bunches SET visibility = 'PUBLIC' WHERE id = ?", reporterBunch.id)
+
+            val now = Instant.now()
+            val bundle = bundles.saveAndFlush(
+                Bundle(
+                    bunchId = otherBunch.id,
+                    createdBy = otherOwner,
+                    status = BundleStatus.PUBLISHED,
+                    title = "신고 대상 번들",
+                    visibility = Visibility.PUBLIC,
+                    createdAt = now,
+                    publishedAt = now
+                )
+            )
+            val comment = socialComments.create(
+                target,
+                bundle.id,
+                UUID.randomUUID(),
+                CreateSocialCommentRequest("남길 신고 댓글 원문", null)
+            )
+            val reportId = contentReports.comment(
+                reporter,
+                bundle.id,
+                comment.id,
+                SocialContentReportRequest(BunchReportReason.SPAM, null)
+            ).reportId
+
+            val device1 = signIn(target)
+            val device2 = signIn(target)
+            val started = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+            val endsAt = when (period) {
+                "DAYS_7" -> started.plus(7, ChronoUnit.DAYS)
+                "DAYS_30" -> started.plus(30, ChronoUnit.DAYS)
+                else -> null
+            }
+            suspend(target, endsAt, startedAt = started, period = period, reason = "SPAM")
+
+            ask(device1, get("/api/v1/members/me/withdrawal/check"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.data.ownerBunches.length()").value(0))
+                .andExpect(jsonPath("$.data.provider").value("KAKAO"))
+
+            ask(device1, post("/api/v1/members/me/withdrawal"))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.success").value(true))
+
+            assertThat(count("bunches WHERE id = ${soloBunch.id}")).isZero()
+            assertThat(count("bunch_memberships WHERE member_id = $target AND status = 'ACTIVE'")).isZero()
+            assertThat(count("external_identity WHERE member_id = $target")).isZero()
+
+            val suspensionRow = jdbc.queryForMap(
+                "SELECT member_id, period, ends_at, released_at FROM member_suspensions WHERE member_id = ?",
+                target
+            )
+            assertThat(suspensionRow["member_id"]).isEqualTo(target)
+            assertThat(suspensionRow["period"]).isEqualTo(period)
+            assertThat((suspensionRow["ends_at"] as? Timestamp)?.toInstant()).isEqualTo(endsAt)
+            assertThat(suspensionRow["released_at"]).isNull()
+
+            val snapshotText = jdbc.queryForObject(
+                "SELECT content ->> 'text' FROM report_snapshots WHERE content_report_id = ?",
+                String::class.java,
+                reportId
+            )
+            val snapshotAuthorNickname = jdbc.queryForObject(
+                """SELECT m.nickname FROM report_snapshot_members m
+                    JOIN report_snapshots s ON s.id = m.snapshot_id
+                    WHERE s.content_report_id = ? AND m.role = 'AUTHOR' AND m.member_id = ?""",
+                String::class.java,
+                reportId,
+                target
+            )
+            assertThat(snapshotText).isEqualTo("남길 신고 댓글 원문")
+            assertThat(snapshotAuthorNickname).isNull()
+
+            assertThat(sessions.isActive(tokens.getSessionId(device1.accessToken), target)).isFalse()
+            assertThat(sessions.isActive(tokens.getSessionId(device2.accessToken), target)).isFalse()
+            ask(device1, get("/api/v1/members/me")).andExpect(status().isUnauthorized)
+                .andExpect(jsonPath("$.error.code").value("AUTH_001"))
+            ask(device2, post("/api/v1/members/me/withdrawal")).andExpect(status().isUnauthorized)
+                .andExpect(jsonPath("$.error.code").value("AUTH_001"))
+
+            val rejoined = registry.findOrCreate(AuthProvider.KAKAO, subject)
+            extraMemberIds.add(rejoined.id)
+            assertThat(rejoined.id).isNotEqualTo(target)
+            assertThat(suspensionGuard.activeInfo(rejoined.id)).isNull()
+            assertThat(suspensionGuard.active(rejoined.id)).isNull()
+        }
+    }
+
+    @Test
+    fun `suspended owner with another member is stopped with USER_005 before Apple revoke`() {
+        val target = member()
+        val guest = member()
+        val subject = "suspended-access-owner-$target"
+        identity(target, "APPLE", subject)
+        val handover = create(target)
+        join(guest, issue(target, handover.id))
+        val pair = signIn(target)
+        suspend(target, Instant.now().plus(7, ChronoUnit.DAYS))
+
+        ask(pair, get("/api/v1/members/me/withdrawal/check"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.ownerBunches.length()").value(1))
+            .andExpect(jsonPath("$.data.ownerBunches[0].bunchId").value(handover.id))
+            .andExpect(jsonPath("$.data.provider").value("APPLE"))
+
+        ask(
+            pair,
+            post("/api/v1/members/me/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"appleAuthorizationCode":"code-1"}""")
+        )
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.error.code").value("USER_005"))
+            .andExpect(jsonPath("$.error.detail.bunches[0].bunchId").value(handover.id))
+
+        Mockito.verifyNoInteractions(apple)
+        assertThat(sessions.isActive(tokens.getSessionId(pair.accessToken), target)).isTrue()
+        assertThat(count("external_identity WHERE member_id = $target")).isEqualTo(1)
+        assertThat(suspensionGuard.activeInfo(target)).isNotNull
+    }
+
+    @Test
+    fun `suspended Apple member keeps account on missing code or revoke failure and withdraws on success`() {
+        val target = member()
+        val subject = "suspended-access-apple-$target"
+        identity(target, "APPLE", subject)
+        val pair = signIn(target)
+        suspend(target, null, period = "PERMANENT")
+
+        ask(pair, post("/api/v1/members/me/withdrawal"))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error.code").value("USER_006"))
+        ask(
+            pair,
+            post("/api/v1/members/me/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"appleAuthorizationCode":"   "}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.error.code").value("USER_006"))
+        Mockito.verifyNoInteractions(apple)
+
+        Mockito.doThrow(BusinessException(ErrorCode.APPLE_REVOKE_FAILED))
+            .`when`(apple).revoke("bad-code", subject)
+        ask(
+            pair,
+            post("/api/v1/members/me/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"appleAuthorizationCode":"bad-code"}""")
+        )
+            .andExpect(status().isServiceUnavailable)
+            .andExpect(jsonPath("$.error.code").value("USER_007"))
+        assertThat(count("external_identity WHERE member_id = $target")).isEqualTo(1)
+        assertThat(suspensionGuard.activeInfo(target)).isNotNull
+
+        Mockito.doNothing().`when`(apple).revoke("ok-code", subject)
+        ask(
+            pair,
+            post("/api/v1/members/me/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"appleAuthorizationCode":"ok-code"}""")
+        ).andExpect(status().isOk)
+
+        Mockito.verify(apple).revoke("ok-code", subject)
+        assertThat(count("external_identity WHERE member_id = $target")).isZero()
+        assertThat(sessions.isActive(tokens.getSessionId(pair.accessToken), target)).isFalse()
+        assertThat(count("member_suspensions WHERE member_id = $target AND released_at IS NULL")).isEqualTo(1)
+    }
+
+    @Test
+    fun `unauthenticated and revoked sessions cannot reach withdrawal routes`() {
+        val target = member()
+        val pair = signIn(target)
+        suspend(target, null, period = "PERMANENT")
+        sessions.delete(tokens.getSessionId(pair.accessToken), target)
+
+        listOf(
+            mvc.perform(get("/api/v1/members/me/withdrawal/check")),
+            mvc.perform(post("/api/v1/members/me/withdrawal")),
+            ask(pair, get("/api/v1/members/me/withdrawal/check")),
+            ask(pair, post("/api/v1/members/me/withdrawal"))
+        ).forEach {
+            it.andExpect(status().isUnauthorized)
+                .andExpect(jsonPath("$.error.code").value("AUTH_001"))
+        }
+    }
+
     private fun signIn(memberId: Long): TokenPair {
         val pair = tokens.generateToken(memberId, "ROLE_USER")
         val sessionId = tokens.getSessionId(pair.accessToken)
@@ -128,16 +450,30 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         return pair
     }
 
+    private fun identity(memberId: Long, provider: String, subject: String) {
+        jdbc.update(
+            "INSERT INTO external_identity (member_id, provider, provider_subject) VALUES (?, ?, ?)",
+            memberId,
+            provider,
+            subject
+        )
+    }
+
     private fun suspend(
         memberId: Long,
-        endsAt: Instant?
+        endsAt: Instant?,
+        startedAt: Instant = Instant.now().truncatedTo(ChronoUnit.MICROS),
+        period: String = if (endsAt == null) "PERMANENT" else "DAYS_7",
+        reason: String = "SPAM"
     ) {
         jdbc.update(
             """INSERT INTO member_suspensions (member_id, period, started_at, ends_at, reason, memo)
-                VALUES (?, ?, now(), ?, 'SPAM', '내부 메모')""",
+                VALUES (?, ?, ?, ?, ?, '내부 메모')""",
             memberId,
-            if (endsAt == null) "PERMANENT" else "DAYS_7",
-            endsAt?.let(Timestamp::from)
+            period,
+            Timestamp.from(startedAt),
+            endsAt?.let(Timestamp::from),
+            reason
         )
     }
 
