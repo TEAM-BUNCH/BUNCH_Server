@@ -62,6 +62,48 @@ def workflow_field(step, name):
     return '\n'.join(lines)
 
 
+class ParallelBuildTest(unittest.TestCase):
+    def test_build_waits_for_both_checks_and_propagates_failures(self):
+        step = workflow_step('./gradlew build')
+        self.assertIn("needs.changes.result != 'success' || needs.changes.outputs.monitoring != 'false'", step)
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        for monitoring, gradle, grafana, blue_green in (
+                ('false', 0, 1, 0), ('true', 0, 0, 0), ('true', 1, 0, 0),
+                ('true', 0, 1, 0), ('false', 0, 0, 1), ('true', 1, 0, 1)):
+            with self.subTest(case=(monitoring, gradle, grafana, blue_green)), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                # Each side must observe the other starting before it can finish.
+                for name, code in [('gradle', gradle), ('monitoring', grafana), ('blue-green', blue_green)]:
+                    if name == 'gradle':
+                        stub = root / 'gradlew'
+                        here, other = 'gradle', 'smoke'
+                    else:
+                        stub = root / 'deploy' / name / 'smoke_test.py'
+                        stub.parent.mkdir(parents=True)
+                        here, other = 'smoke', 'gradle'
+                    stub.write_text(textwrap.dedent(f"""\
+                        #!/usr/bin/env python3
+                        from pathlib import Path
+                        import time
+                        Path('{here}-start').touch()
+                        deadline = time.monotonic() + 3
+                        while not Path('{other}-start').exists():
+                            if time.monotonic() > deadline:
+                                raise SystemExit(124)
+                            time.sleep(0.02)
+                        Path('{name}').touch()
+                        raise SystemExit({code})
+                    """))
+                    stub.chmod(0o755)
+                result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root,
+                                        env=dict(os.environ, CHECK_MONITORING=monitoring),
+                                        capture_output=True, text=True, timeout=10)
+                self.assertTrue((root / 'gradle').exists(), result.stderr)
+                self.assertEqual((root / 'monitoring').exists(), monitoring == 'true')
+                self.assertEqual((root / 'blue-green').exists(), not (monitoring == 'true' and grafana))
+                self.assertEqual(result.returncode, gradle or (monitoring == 'true' and grafana) or blue_green)
+
+
 class LatestImageTest(unittest.TestCase):
     def test_app_publish_keeps_latest_and_sha_tag_and_revision(self):
         step = workflow_step('id: publish')

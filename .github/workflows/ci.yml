@@ -120,8 +120,6 @@ jobs:
           java-version: '21'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build and test
-        run: ./gradlew build
       - name: Validate monitoring configuration
         if: needs.changes.result != 'success' || needs.changes.outputs.monitoring != 'false'
         run: |
@@ -130,15 +128,29 @@ jobs:
       - name: Validate deployment Compose templates
         if: needs.changes.result != 'success' || needs.changes.outputs.deployment != 'false' || needs.changes.outputs.monitoring != 'false'
         run: bash deploy/validate_compose.sh
-      - name: Test Grafana and Loki with local HTTP stubs
-        if: needs.changes.result != 'success' || needs.changes.outputs.monitoring != 'false'
-        run: python3 deploy/monitoring/smoke_test.py
+      - name: Build and test
+        env:
+          CHECK_MONITORING: ${{ needs.changes.result != 'success' || needs.changes.outputs.monitoring != 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Docker smoke tests use isolated fixtures and do not need the JAR.
+          # Keep them serial with each other and join both paths before GHCR login.
+          (
+            if [[ "$CHECK_MONITORING" != false ]]; then
+              time python3 deploy/monitoring/smoke_test.py
+            fi
+            time python3 deploy/blue-green/smoke_test.py
+          ) &
+          smoke_pid=$!
+          gradle_status=0
+          time ./gradlew build || gradle_status=$?
+          wait "$smoke_pid"
+          exit "$gradle_status"
       - name: Test latest image deployment contract
         run: python3 -m unittest discover -s .github/scripts/tests -p test_deploy_image.py -v
       - name: Test blue-green deployment behavior
         run: python3 -m unittest discover -s deploy/blue-green -p test_deploy.py -v
-      - name: Test blue-green switching with local HTTP stubs
-        run: python3 deploy/blue-green/smoke_test.py
       - name: Log in to GHCR
         if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && needs.changes.result == 'success' && needs.changes.outputs.app == 'true'
         uses: docker/login-action@v3

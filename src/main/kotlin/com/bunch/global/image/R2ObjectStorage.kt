@@ -236,6 +236,6 @@ class R2ObjectStorage(
         const val IMAGE_CACHE_CONTROL = "private, max-age=3600"
         const val JPEG_CONTENT_TYPE = "image/jpeg"
         val DEFAULT_PUT_EXPIRATION: Duration = Duration.ofMinutes(10)
-        val MAX_PUT_EXPIRATION: Duration = Duration.ofMinutes(30)
+        val MAX_PUT_EXPIRATION: Duration = Duration.ofHours(6)
     }
 }
