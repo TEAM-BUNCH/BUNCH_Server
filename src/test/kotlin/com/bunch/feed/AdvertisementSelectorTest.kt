@@ -1,6 +1,7 @@
 package com.bunch.feed
 
 import com.bunch.feed.application.AdvertisementSelector
+import com.bunch.feed.domain.AdvertisementPick
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -10,12 +11,13 @@ import java.util.concurrent.TimeUnit
 class AdvertisementSelectorTest {
     private val selector = AdvertisementSelector()
 
+    private fun ids(picks: List<AdvertisementPick?>) = picks.map { it?.id }
+
     @Test
-    fun `empty candidates and singleton previous skip without consuming randomness`() {
+    fun `no candidate means no place and the only one is used even when it was shown just before`() {
         val random = ScriptedRandom()
-        assertThat(selector.select(emptyList(), 3, null, random)).containsExactly(null, null, null)
-        assertThat(selector.select(listOf(7), 3, 7, random)).containsExactly(null, null, null)
-        assertThat(selector.select(listOf(7), 3, null, random)).containsExactly(7, null, null)
+        assertThat(ids(selector.select(emptyList(), 3, null, random = random))).containsExactly(null, null, null)
+        assertThat(ids(selector.select(listOf(7), 3, 7, random = random))).containsExactly(7, null, null)
         assertThat(random.bounds).containsExactly(1)
     }
 
@@ -23,40 +25,54 @@ class AdvertisementSelectorTest {
     fun `each remaining eligible index maps to exactly one candidate`() {
         (0..2).forEach { index ->
             val random = ScriptedRandom(index)
-            assertThat(selector.select(listOf(10, 20, 30, 40), 1, 20, random))
+            assertThat(ids(selector.select(listOf(10, 20, 30, 40), 1, 20, random = random)))
                 .containsExactly(listOf(10L, 30L, 40L)[index])
             assertThat(random.bounds).containsExactly(3)
         }
     }
 
     @Test
-    fun `response has no replacement until exhaustion and refills excluding previous`() {
-        val random = ScriptedRandom(0, 0, 0, 0, 1, 0)
-        assertThat(selector.select(listOf(1, 2, 3), 6, 1, random))
-            .containsExactly(2, 1, 3, 1, 3, 2)
-        assertThat(random.bounds).containsExactly(2, 2, 1, 2, 2, 1)
+    fun `no place is put in one feed twice and later slots stay empty`() {
+        assertThat(ids(selector.select(listOf(1, 2, 3), 5, null, random = ScriptedRandom())))
+            .containsExactly(1, 2, 3, null, null)
+        assertThat(ids(selector.select(listOf(1, 2, 3), 3, null, setOf(1L, 2L), random = ScriptedRandom())))
+            .containsExactly(3, null, null)
     }
 
     @Test
-    fun `same request invokes fresh randomness instead of replaying a cached sequence`() {
-        val random = ScriptedRandom(0, 1)
-        assertThat(selector.select(listOf(1, 2), 1, null, random)).containsExactly(1)
-        assertThat(selector.select(listOf(1, 2), 1, null, random)).containsExactly(2)
-        assertThat(selector.select(listOf(1, 2), 0, null, random)).isEmpty()
-        assertThat(random.bounds).containsExactly(2, 2)
-    }
-
-    @Test
-    fun `exhaustively enumerated branch choices produce every eligible permutation once`() {
-        val permutations = (0..1).flatMap { first ->
-            (0..1).map { second ->
-                selector.select(listOf(1, 2, 3), 3, 1, ScriptedRandom(first, second, 0))
-            }
-        }
-        assertThat(permutations).containsExactlyInAnyOrder(
-            listOf(2L, 1L, 3L), listOf(2L, 3L, 1L),
-            listOf(3L, 1L, 2L), listOf(3L, 2L, 1L)
+    fun `places not yet shown come first and a new round starts after all were shown`() {
+        val unseen = selector.select(listOf(1, 2, 3), 1, 1, seenInCycle = setOf(1L, 2L), random = ScriptedRandom())
+        assertThat(unseen).containsExactly(AdvertisementPick(3))
+        val restarted = selector.select(
+            listOf(1, 2, 3),
+            2,
+            1,
+            seenInCycle = setOf(1L, 2L, 3L),
+            random = ScriptedRandom()
         )
+        assertThat(restarted).containsExactly(AdvertisementPick(2, startsCycle = true), AdvertisementPick(1))
+    }
+
+    @Test
+    fun `a round continues within one response when its last place is used up`() {
+        val picks = selector.select(listOf(1, 2, 3), 2, 1, seenInCycle = setOf(1L, 2L), random = ScriptedRandom())
+        assertThat(picks).containsExactly(AdvertisementPick(3), AdvertisementPick(1, startsCycle = true))
+    }
+
+    @Test
+    fun `advertisements of one place count as one place`() {
+        val placeOf = { id: Long -> if (id == 2L) "a" else if (id == 1L) "a" else "b" }
+        val picks = selector.select(listOf(1, 2, 3), 3, null, random = ScriptedRandom(), placeOf = placeOf)
+        assertThat(ids(picks)).containsExactly(1, 3, null)
+        val next = selector.select(
+            listOf(1, 2, 3),
+            1,
+            null,
+            seenInCycle = setOf(2L),
+            random = ScriptedRandom(),
+            placeOf = placeOf
+        )
+        assertThat(ids(next)).containsExactly(3)
     }
 
     @Test

@@ -31,6 +31,7 @@ class FeedCursorCodec @Autowired constructor(
             cursor.anchorTime < EARLIEST || cursor.anchorTime > now ||
             cursor.bundleCount <= 0 || cursor.bundleCount > Long.MAX_VALUE - 50 ||
             (cursor.lastAdId != null && cursor.lastAdId <= 0) ||
+            cursor.shownAdIds.size > FeedCursor.MAX_SHOWN_ADS || cursor.shownAdIds.any { it <= 0 } ||
             (cursor.lastTime == null) != (cursor.lastId == null) ||
             (cursor.lastTime != null && (cursor.lastTime < EARLIEST || cursor.lastTime > cursor.anchorTime)) ||
             (cursor.lastId != null && cursor.lastId <= 0) ||

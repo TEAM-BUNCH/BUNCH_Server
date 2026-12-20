@@ -3,6 +3,7 @@ package com.bunch.feed.application
 import com.bunch.social.application.FeedAccessService
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.feed.domain.Advertisement
+import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.feed.domain.AdvertisementRepository
 import com.bunch.feed.api.dto.AdvertisementBatchResponse
 import com.bunch.feed.api.dto.AdvertisementPlacement
@@ -35,7 +36,8 @@ class AdvertisementService(
         userId: Long,
         bundleCount: Int,
         slots: List<Int>,
-        lastAdId: Long?
+        lastAdId: Long?,
+        shownInFeed: Set<Long> = emptySet()
     ): AdvertisementBatchResponse {
         if (bundleCount !in 0..50 || slots.any { it !in 1..bundleCount } ||
             slots.zipWithNext().any { (left, right) -> left >= right } ||
@@ -44,13 +46,45 @@ class AdvertisementService(
         val viewer = access.viewer(userId)
         if (bundleCount == 0 || slots.isEmpty()) return AdvertisementBatchResponse(emptyList(), lastAdId)
         val candidates = advertisements.findEligible(userId, clock.instant()).associateBy { it.id }
-        val selected = selector.select(candidates.keys.toList(), slots.size, lastAdId)
-        val selectedRows = selected.filterNotNull().distinct().map { candidates.getValue(it) }
+        if (candidates.isEmpty()) return AdvertisementBatchResponse(emptyList(), lastAdId)
+        // A new feed has no previous place of its own, so the one shown last time counts.
+        val previous = lastAdId ?: advertisements.findLastViewed(userId)
+        val seen = advertisements.findSeenInCycle(userId).toSet()
+        val places = placeKeys(candidates, shownInFeed + seen + listOfNotNull(previous))
+        val selected = selector.select(
+            candidates = candidates.keys.toList(),
+            slots = slots.size,
+            lastAdId = previous,
+            shownInFeed = shownInFeed,
+            seenInCycle = seen,
+            placeOf = { places[it] ?: it }
+        )
+        val picks = selected.filterNotNull()
+        val selectedRows = picks.map { candidates.getValue(it.id) }
         val cards = responses(selectedRows, viewer.currentBunchId)
-        val placements = slots.zip(selected).mapNotNull { (afterBundle, id) ->
-            id?.let { AdvertisementPlacement(afterBundle, cards.getValue(it)) }
+        val placements = slots.zip(selected).mapNotNull { (afterBundle, pick) ->
+            pick?.let { AdvertisementPlacement(afterBundle, cards.getValue(it.id)) }
         }
-        return AdvertisementBatchResponse(placements, selected.lastOrNull { it != null } ?: lastAdId)
+        return AdvertisementBatchResponse(placements, picks.lastOrNull()?.id ?: lastAdId, picks)
+    }
+
+    /** A place counts as shown once it is put in a feed response, whether or not it is scrolled to. */
+    @Transactional
+    fun recordShown(userId: Long, picks: List<AdvertisementPick>) {
+        picks.forEach {
+            if (it.startsCycle) advertisements.startNewCycle(userId)
+            advertisements.markViewed(userId, it.id)
+        }
+    }
+
+    // An advertisement shown before may be hidden or over by now; its place still counts as shown.
+    private fun placeKeys(candidates: Map<Long, Advertisement>, shown: Set<Long>): Map<Long, Pair<String, String>> {
+        val others = shown - candidates.keys
+        val rows = candidates.values + if (others.isEmpty()) emptyList() else advertisements.findAllById(others)
+        return rows.associate { row ->
+            val place = row.place()
+            row.id to (place.provider to place.externalId)
+        }
     }
 
     @Transactional(readOnly = true)

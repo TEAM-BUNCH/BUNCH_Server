@@ -67,8 +67,8 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
     fun `catalog reads active member eligible rows and reflects operational edits immediately`() {
         val visitor = member()
         val first = advertisement()
-        val second = advertisement()
-        val inactive = advertisement(active = false)
+        val second = advertisement(externalId = "second")
+        val inactive = advertisement(active = false, externalId = "inactive")
         assertThat(rows.findEligible(visitor, Instant.now()).map { it.id }).containsExactly(first, second)
         advertisements.hide(visitor, first)
         assertThat(rows.findEligible(visitor, Instant.now()).map { it.id }).containsExactly(second)
@@ -187,7 +187,7 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         val response = advertisements.selectForFeed(visitor, 18, listOf(6, 12, 18), null)
         assertThat(response.placements.map { it.afterBundle }).containsExactly(6)
         assertThat(response.lastAdId).isEqualTo(first)
-        assertThat(advertisements.selectForFeed(visitor, 6, listOf(6), first).placements).isEmpty()
+        assertThat(advertisements.selectForFeed(visitor, 6, listOf(6), first, setOf(first)).placements).isEmpty()
         advertisements.hide(visitor, first)
         assertThat(advertisements.selectForFeed(visitor, 6, listOf(6), null).placements).isEmpty()
         val next = advertisement(externalId = "new")
@@ -198,6 +198,61 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         val skipped = advertisements.selectForFeed(visitor, 6, listOf(6), first)
         assertThat(skipped.placements).isEmpty()
         assertThat(skipped.lastAdId).isEqualTo(first)
+    }
+
+    @Test
+    fun `every place is shown once before any comes again and never twice in a row`() {
+        val visitor = member()
+        val all = listOf("a", "b", "c").map { advertisement(externalId = it) }
+        fun refresh(): Long {
+            val batch = advertisements.selectForFeed(visitor, 4, listOf(4), null)
+            advertisements.recordShown(visitor, batch.picks)
+            return batch.placements.single().advertisement.id
+        }
+
+        val rounds = List(4) { List(all.size) { refresh() } }
+
+        rounds.forEach { assertThat(it).containsExactlyInAnyOrderElementsOf(all) }
+        assertThat(rounds.flatten().zipWithNext()).allMatch { it.first != it.second }
+    }
+
+    @Test
+    fun `the only place left is shown again in a new feed and a place added later is shown first`() {
+        val visitor = member()
+        val only = advertisement()
+        repeat(2) {
+            val batch = advertisements.selectForFeed(visitor, 4, listOf(4), null)
+            advertisements.recordShown(visitor, batch.picks)
+            assertThat(batch.placements.single().advertisement.id).isEqualTo(only)
+        }
+        val added = advertisement(externalId = "added")
+        assertThat(advertisements.selectForFeed(visitor, 4, listOf(4), null).placements.single().advertisement.id)
+            .isEqualTo(added)
+    }
+
+    @Test
+    fun `a place with two advertisements comes once in a feed even after the shown one is hidden`() {
+        val visitor = member()
+        val first = advertisement()
+        val samePlace = advertisement()
+        val different = advertisement(externalId = "different")
+        val batch = advertisements.selectForFeed(visitor, 18, listOf(6, 12, 18), null)
+        val shown = batch.placements.map { it.advertisement.id }
+        assertThat(shown).hasSize(2).contains(different)
+        val shownOfPlace = shown.single { it != different }
+        assertThat(shownOfPlace).isIn(first, samePlace)
+
+        advertisements.hide(visitor, shownOfPlace)
+        assertThat(
+            advertisements.selectForFeed(visitor, 6, listOf(6), batch.lastAdId, shown.toSet()).placements
+        ).isEmpty()
+        // Neither advertisement of the hidden place comes back in a new feed, nor can be opened.
+        val next = advertisements.selectForFeed(visitor, 18, listOf(6, 12, 18), null)
+        assertThat(next.placements.map { it.advertisement.id }).containsExactly(different)
+        listOf(first, samePlace).forEach {
+            assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.read(visitor, it) }
+        }
+        assertThat(advertisements.read(member(), samePlace).id).isEqualTo(samePlace)
     }
 
     @Test
@@ -231,7 +286,8 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         assertThat(original.sourceAdvertisementId).isEqualTo(first)
         assertThat(original.pinnedByMemberId).isEqualTo(actor)
         val response = advertisements.selectForFeed(colleague, 18, listOf(6, 12, 18), null)
-        assertThat(response.placements).hasSize(3)
+        // Two of the three advertisements introduce one place, which comes into a feed only once.
+        assertThat(response.placements).hasSize(2)
         response.placements.forEach {
             val card = it.advertisement
             assertThat(card.canPin).isTrue()
@@ -246,7 +302,11 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         assertThat(repinned.id).isNotEqualTo(original.id)
         create(colleague)
         assertThat(advertisements.read(colleague, samePlace).pinned).isFalse()
-        assertThat(advertisements.read(actor, samePlace).pinId).isEqualTo(repinned.id)
+        // The actor hid this place, so reads of it are checked with another member of the same bunch.
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.read(actor, samePlace) }
+        val third = member()
+        join(third, issue(actor, bunch))
+        assertThat(advertisements.read(third, samePlace).pinId).isEqualTo(repinned.id)
     }
 
     @Test

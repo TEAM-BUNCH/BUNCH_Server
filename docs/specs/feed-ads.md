@@ -2,16 +2,17 @@
 
 #93, FEED-09·FEED-10, 승인된 시트 6.1.5~6을 구현한다.
 [피드 접근](feed-api.md), [장소 콕](pinned-places.md)을 재사용한다.
-GET 피드 페이지·6번들 간격·커서 계산은 #95가 소유한다.
+GET 피드 페이지·광고 간격·커서 계산은 #95가 소유한다. 간격과 순환은 #328(IMP-004)에서 바꿨다.
 
 ## 노출과 내부 조립 API
 
-`AdvertisementService.selectForFeed(userId, bundleCount, slots, lastAdId)`에서
+`AdvertisementService.selectForFeed(userId, bundleCount, slots, lastAdId, shownInFeed)`에서
 bundleCount는 이번 페이지 번들 수(0..50), slots는 광고를 붙일 번들 뒤의
 1-based 위치 목록(오름차순·중복 없음), lastAdId는 이전 실제 노출 광고 ID다.
-B는 페이지·FOLLOWING/PUBLIC 경계를 넘는 누적 6번들 간격으로 slots를 계산한다.
+B는 페이지·FOLLOWING/PUBLIC 경계를 넘는 누적 번들 수로 slots를 계산한다. 간격은 기본 4번들이며
+`bunch.feed.advertisement-interval`(`BUNCH_FEED_ADVERTISEMENT_INTERVAL`)로 바꾼다.
 반환 타입은 `com.bunch.feed.dto.AdvertisementBatchResponse`다.
-`placements: List<AdvertisementPlacement>`와 `lastAdId: Long?`를 가진다.
+`placements: List<AdvertisementPlacement>`, `lastAdId: Long?`, 저장할 선택 `picks`를 가진다.
 각 `AdvertisementPlacement`는 `afterBundle: Int`와
 `advertisement: AdvertisementResponse`다. 모든 DTO는 같은 feed.dto 패키지다.
 광고가 없는 응답도 nullable batch가 아닌 빈 placements를 반환한다.
@@ -20,8 +21,13 @@ B는 페이지·FOLLOWING/PUBLIC 경계를 넘는 누적 6번들 간격으로 sl
 
 매 호출 DB에서 노출 중인 광고(활성이고 노출 기간 안. 기간이 없는 광고는 활성이면 노출) 중
 회원 개인 숨김을 제외한 후보를 새로 읽는다. 기간은 [어드민 번치 스팟](admin-spot.md)이 정한다.
-응답 안에서 아직 뽑지 않은 후보 중 직전 광고를 제외하고 균등 선택한다.
-후보를 모두 쓰면 새 풀을 시작한다. 직전 ID만 남아 대안이 없으면 슬롯을 생략한다.
+숨김은 장소 기준이다. 한 광고를 숨기면 같은 장소의 다른 광고도 그 회원에게 보이지 않고, 조회·콕·노출·클릭은 404다.
+장소(`provider`+`externalId`)를 기준으로 고르므로 같은 장소의 광고가 여러 개여도 한 장소로 센다.
+한 피드(커서를 이어받는 동안)에 같은 장소를 두 번 넣지 않는다. 후보를 다 쓰면 이후 슬롯은 생략한다.
+남은 후보 중 이번 순환에서 아직 안 보여준 것을 먼저 고르고, 모든 후보를 보여준 뒤에 새 순환을 시작한다.
+직전에 보여준 광고(새 피드는 지난 피드의 마지막 광고)는 피하되, 그것만 남으면 다시 보여준다.
+「보여줬다」의 기준은 피드 응답에 담은 시점이다. `impressions` 호출과는 무관하다.
+기록은 `feed_advertisement_views`(V72)에 읽기 전용 조회가 끝난 뒤 별도 트랜잭션으로 저장한다.
 결과 캐시·고정 시퀀스가 없으므로 동일 페이지 재요청의 광고는 달라도 된다.
 랜덤 선택은 후보 인덱스의 균등 난수이며 테스트는 제어한 난수로 검증한다.
 운영 경량 JRE에서도 동작하도록 기본 난수 구현은 java.base의 `java.util.Random`을 사용한다.
@@ -102,7 +108,7 @@ V36에서 place_address의 NOT NULL만 제거하고 빈 주소 금지 CHECK는 �
 
 순수 선택 테스트는 후보 범위·소진·직전 제외·생략을 확률 없이 검증한다.
 기본 인자를 사용하는 경로는 java.base만 허용한 별도 JVM에서 빈 후보·단일 후보·
-복수 후보와 풀 재충전을 검증해 JDK와 운영 JRE의 모듈 차이를 회귀 검사한다.
+복수 후보를 검증해 JDK와 운영 JRE의 모듈 차이를 회귀 검사한다.
 실제 PostgreSQL/Redis 테스트는 DB 갱신 즉시 반영·개인 숨김 영속/동시 멱등·
 현재 번치 핀 배치·소속 0개·서버 장소 사용·비활성/숨김 거부·V29를 검증한다.
-전체 GET 피드 간격·커서 통합은 B 후속이며 iOS/WebView 수동 확인은 별도다.
+순환·피드 내 중복 금지도 검증한다. 전체 GET 피드 간격·커서 통합은 B 후속이며 iOS/WebView 수동 확인은 별도다.

@@ -67,9 +67,11 @@ signed URL이고, `bunch.imageUrl`과 `participants[].imageUrl`은 `profile.jpg`
 
 커서는 버전이 있는 Base64URL 내부 구조이며 앱이 해석·수정하지 않는다.
 `segment / anchorTime / lastTime / lastId / viewerId / currentBunchId /
-membershipContext / followingContext / followingSeen / bundleCount / lastAdId`를 담는다.
+membershipContext / followingContext / followingSeen / bundleCount / lastAdId / shownAdIds`를 담는다.
 공개 시작점만 lastTime/lastId가 함께 null이다. bundleCount는 전체 누적 번들 수,
-lastAdId는 마지막 실제 광고 ID다. JWT 비밀키·암호화 키·콘텐츠 snapshot·조회 이력 DB·세션 캐시는 추가하지 않는다.
+lastAdId는 마지막 실제 광고 ID, shownAdIds는 이 피드에 넣은 광고 ID(최대 300, 넘으면 광고를 더 넣지 않음)다.
+JWT 비밀키·암호화 키·콘텐츠 snapshot·번들 조회 이력·세션 캐시는 추가하지 않는다.
+광고 노출 이력만 [광고 계약](feed-ads.md)에 따라 저장한다.
 커서는 접근 자격 증명이 아니므로 파싱 이후에도 모든 DB 접근 조건을 적용한다.
 
 membershipContext는 정렬된 ACTIVE 소속의 ID·번치 ID·lastUsedAt 지문이다.
@@ -95,10 +97,10 @@ D의 `SocialLikeService.summaries`, E의 `SocialCommentService.counts`를 각각
 숨김과 그로 인해 보이지 않는 부모의 답글은 제외한다. 신고는 집계를 바꾸지 않는다.
 단일 카드용 상세 API를 반복 호출하지 않는다.
 
-누적 6번들마다 광고 자리를 계산하고 매 요청 H의 실제
-`AdvertisementService.selectForFeed(userId, bundleCount, slots, lastAdId)`를 한 번 호출한다.
+누적 4번들(설정값)마다 광고 자리를 계산하고 매 요청 H의 실제
+`AdvertisementService.selectForFeed(userId, bundleCount, slots, lastAdId, shownInFeed)`를 한 번 호출한다.
 slots는 현재 페이지 번들 기준 1-based 위치다. 구간과 페이지를 넘어 누적하며 size에서 제외한다.
-응답 내 중복 회피·직전 광고 회피·대안 없는 자리 생략·회원 개인 숨김은 H가 처리한다.
+피드 내 같은 장소 중복 금지·순환·직전 광고 회피·남은 광고가 없는 자리 생략·회원 개인 숨김은 H가 처리한다.
 번들 0개면 광고도 0개다. 같은 입력 cursor의 재요청은 번들이 같아도 광고가 달라질 수 있다.
 
 소속 0개는 PUBLIC만 조회하고 currentBunchId=null, canInteract=false다.

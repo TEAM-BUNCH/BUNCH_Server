@@ -6,14 +6,17 @@ import com.bunch.social.application.FeedViewer
 import com.bunch.feed.application.FeedCursorCodec
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.util.Base64
 
 class FeedCursorCodecTest {
-    private val codec = FeedCursorCodec(jacksonObjectMapper().findAndRegisterModules())
+    private val mapper = jacksonObjectMapper().findAndRegisterModules()
+    private val codec = FeedCursorCodec(mapper)
     private val now = Instant.parse("2026-11-07T12:34:56.123456Z")
     private val viewer = FeedViewer(1, 2)
     private val membership = "a".repeat(64)
@@ -36,6 +39,16 @@ class FeedCursorCodecTest {
     fun `round trip preserves publication precision and pagination and ad context`() {
         assertThat(decode(codec.encode(cursor))).isEqualTo(cursor)
         assertThat(codec.encode(cursor)).doesNotContain("anchorTime", "FOLLOWING")
+    }
+
+    @Test
+    fun `a cursor issued before the feed remembered its places is still accepted`() {
+        val json = mapper.readTree(Base64.getUrlDecoder().decode(codec.encode(cursor))) as ObjectNode
+        assertThat(json.remove("shownAdIds")).isNotNull()
+        val issuedBefore = Base64.getUrlEncoder().withoutPadding().encodeToString(mapper.writeValueAsBytes(json))
+
+        assertThat(decode(issuedBefore)).isEqualTo(cursor)
+        assertThat(decode(issuedBefore).shownAdIds).isEmpty()
     }
 
     @Test

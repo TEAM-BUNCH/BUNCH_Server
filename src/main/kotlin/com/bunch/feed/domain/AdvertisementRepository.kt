@@ -15,7 +15,10 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
             AND (a.ends_at IS NULL OR a.ends_at > :now)
             AND NOT EXISTS (
             SELECT 1 FROM feed_advertisement_hides h
-            WHERE h.advertisement_id = a.id AND h.member_id = :memberId
+            JOIN feed_advertisements hidden ON hidden.id = h.advertisement_id
+            WHERE h.member_id = :memberId
+                AND hidden.place_provider = a.place_provider
+                AND hidden.place_external_id = a.place_external_id
         ) ORDER BY a.id
     """, nativeQuery = true)
     fun findEligible(memberId: Long, now: Instant): List<Advertisement>
@@ -24,9 +27,13 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
     @Query("select a from Advertisement a where a.id = :id")
     fun findLocked(id: Long): Advertisement?
 
+    // Hiding one advertisement hides its place, so another advertisement of that place is hidden too.
     @Query(value = """
-        SELECT EXISTS (SELECT 1 FROM feed_advertisement_hides
-            WHERE member_id = :memberId AND advertisement_id = :advertisementId)
+        SELECT EXISTS (SELECT 1 FROM feed_advertisement_hides h
+            JOIN feed_advertisements hidden ON hidden.id = h.advertisement_id
+            JOIN feed_advertisements a ON a.place_provider = hidden.place_provider
+                AND a.place_external_id = hidden.place_external_id
+            WHERE h.member_id = :memberId AND a.id = :advertisementId)
     """, nativeQuery = true)
     fun isHidden(memberId: Long, advertisementId: Long): Boolean
 
@@ -36,6 +43,31 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
         VALUES (:memberId, :advertisementId, :bunchId) ON CONFLICT DO NOTHING
     """, nativeQuery = true)
     fun hide(memberId: Long, advertisementId: Long, bunchId: Long?): Int
+
+    @Query(value = """
+        SELECT advertisement_id FROM feed_advertisement_views WHERE member_id = :memberId AND in_cycle
+    """, nativeQuery = true)
+    fun findSeenInCycle(memberId: Long): List<Long>
+
+    @Query(value = """
+        SELECT advertisement_id FROM feed_advertisement_views WHERE member_id = :memberId
+        ORDER BY view_order DESC LIMIT 1
+    """, nativeQuery = true)
+    fun findLastViewed(memberId: Long): Long?
+
+    @Modifying
+    @Query(value = "UPDATE feed_advertisement_views SET in_cycle = FALSE WHERE member_id = :memberId",
+        nativeQuery = true)
+    fun startNewCycle(memberId: Long): Int
+
+    @Modifying
+    @Query(value = """
+        INSERT INTO feed_advertisement_views (member_id, advertisement_id, in_cycle, view_order)
+        VALUES (:memberId, :advertisementId, TRUE, nextval('feed_advertisement_view_order'))
+        ON CONFLICT (member_id, advertisement_id)
+        DO UPDATE SET in_cycle = TRUE, view_order = EXCLUDED.view_order
+    """, nativeQuery = true)
+    fun markViewed(memberId: Long, advertisementId: Long): Int
 
     @Modifying
     @Query(value = """
