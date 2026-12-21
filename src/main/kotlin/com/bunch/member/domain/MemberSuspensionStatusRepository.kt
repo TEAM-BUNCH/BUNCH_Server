@@ -11,12 +11,6 @@ import java.time.Instant
 class MemberSuspensionStatusRepository(
     private val jdbc: NamedParameterJdbcTemplate
 ) {
-    /** The suspension a member is under at [now], or null. It is not over until its end or until it is released. */
-    fun findActive(
-        memberId: Long,
-        now: Instant
-    ): MemberSuspensionNotice? = findActiveInfo(memberId, now)?.toNotice()
-
     /** Four-field suspension info for [memberId] at [now], or null. Admin memo is never selected. */
     fun findActiveInfo(
         memberId: Long,

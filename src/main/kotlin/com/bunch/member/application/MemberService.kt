@@ -10,6 +10,7 @@ import com.bunch.member.domain.MemberRepository
 import com.bunch.member.domain.SignupStatus
 import com.bunch.member.api.dto.MemberResponse
 import com.bunch.member.api.dto.MemberSuspensionResponse
+import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Service
 
 @Service
@@ -40,6 +41,11 @@ class MemberService(
             sessions.delete(sessionId, memberId)
             throw BusinessException(ErrorCode.UNAUTHORIZED)
         }
-        return suspensions.activeInfo(member.id)?.let(MemberSuspensionResponse::from)
+        val active = try {
+            suspensions.activeInfo(member.id)
+        } catch (_: DataAccessException) {
+            throw BusinessException(ErrorCode.AUTH_SESSION_UNAVAILABLE)
+        }
+        return active?.let(MemberSuspensionResponse::from)
     }
 }

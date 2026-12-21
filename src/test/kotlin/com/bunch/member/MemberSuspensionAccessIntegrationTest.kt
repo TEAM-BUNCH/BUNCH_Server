@@ -29,12 +29,14 @@ import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
@@ -64,7 +66,7 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var sessions: RefreshTokenRepository
 
-    @Autowired
+    @MockitoSpyBean
     private lateinit var suspensionGuard: MemberSuspensionGuard
 
     @Autowired
@@ -252,6 +254,31 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.error.code").value("AUTH_001"))
         assertThat(sessions.isActive(tokens.getSessionId(stalePair.accessToken), withdrawn)).isFalse()
+    }
+
+    @Test
+    fun `suspension endpoint returns AUTH_018 without leaking details when lookup fails`() {
+        val target = member()
+        val pair = signIn(target)
+        Mockito.doThrow(DataAccessResourceFailureException("private db details"))
+            .`when`(suspensionGuard).activeInfo(target)
+
+        try {
+            val response = ask(pair, get("/api/v1/members/me/suspension"))
+                .andExpect(status().isServiceUnavailable)
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.data").isEmpty)
+                .andExpect(jsonPath("$.error.code").value("AUTH_018"))
+                .andExpect(jsonPath("$.error.message").value("error.auth_session_unavailable"))
+                .andExpect(jsonPath("$.error.detail").isEmpty)
+                .andReturn()
+                .response
+                .getContentAsString(Charsets.UTF_8)
+            assertThat(response).doesNotContain("private db details")
+            assertThat(sessions.isActive(tokens.getSessionId(pair.accessToken), target)).isTrue()
+        } finally {
+            Mockito.reset(suspensionGuard)
+        }
     }
 
     @Test
