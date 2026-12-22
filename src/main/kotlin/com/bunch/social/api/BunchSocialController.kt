@@ -2,6 +2,7 @@ package com.bunch.social.api
 
 import com.bunch.social.api.dto.FollowDecisionRequest
 import com.bunch.social.api.dto.BunchReportRequest
+import com.bunch.social.application.BunchSearchService
 import com.bunch.social.application.BunchSocialService
 import com.bunch.global.common.ApiResponse
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -17,7 +18,18 @@ import org.springframework.web.bind.annotation.RestController
 
 @RestController
 @RequestMapping("/api/v1/bunches")
-class BunchSocialController(private val social: BunchSocialService) {
+class BunchSocialController(
+    private val social: BunchSocialService,
+    private val bunchSearch: BunchSearchService
+) {
+    @GetMapping("/search")
+    fun search(
+        @AuthenticationPrincipal userId: String,
+        @RequestParam query: String,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "20") size: Int
+    ) = ApiResponse.ok(bunchSearch.search(userId.toLong(), query, page, size))
+
     @PutMapping("/{viewerId}/blocks/{targetId}")
     fun block(
         @AuthenticationPrincipal userId: String,
