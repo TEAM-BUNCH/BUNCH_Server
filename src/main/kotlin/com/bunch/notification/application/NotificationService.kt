@@ -3,6 +3,7 @@ package com.bunch.notification.application
 import com.bunch.bunch.domain.BunchMembershipRepository
 import com.bunch.social.application.BunchSocialAccessService
 import com.bunch.member.domain.MemberRepository
+import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.bundle.application.BundleAccessService
@@ -84,32 +85,36 @@ class NotificationService(
         val notification = owned(memberId, bunchId, id)
         val readAt = markRead(notification)
         val target = notification.target
-        val publishedDraft = publishedDraft(memberId, target)
-        val available = publishedDraft != null || available(memberId, target)
+        val draftBundle = draftBundle(memberId, target)
+        val publishedDraft = publishedDraft(memberId, target, draftBundle)
+        val available = publishedDraft != null || available(memberId, target, draftBundle)
         return NotificationOpen(id, readAt, available, target.takeIf { available }, publishedDraft)
+    }
+
+    // The bundle of a draft target is read once for both answers: still a draft, or published since.
+    private fun draftBundle(memberId: Long, target: NotificationTarget): Bundle? {
+        if (target.kind != NotificationTargetKind.DRAFT || !hasMembership(memberId, target.bunchId)) return null
+        return target.bundleId?.let { bundles.findById(it).orElse(null) }
     }
 
     // A published draft cannot be edited any more, so the app is told where it went instead (5.12.2).
     // Anyone of the bunch who may see the published bundle may follow it, taking part in the draft or not.
-    private fun publishedDraft(memberId: Long, target: NotificationTarget): PublishedDraft? {
-        if (target.kind != NotificationTargetKind.DRAFT || !hasMembership(memberId, target.bunchId)) return null
-        val bundle = target.bundleId?.let { bundles.findById(it).orElse(null) } ?: return null
+    private fun publishedDraft(memberId: Long, target: NotificationTarget, bundle: Bundle?): PublishedDraft? {
+        if (bundle == null) return null
         if (bundle.status != BundleStatus.PUBLISHED || !publishedAccess.canOpen(memberId, target)) return null
         val nickname = bundle.publishedBy?.let { members.findById(it).orElse(null)?.nickname }
         return PublishedDraft(bundle.id, nickname)
     }
 
-    private fun available(memberId: Long, target: NotificationTarget): Boolean {
+    private fun available(memberId: Long, target: NotificationTarget, draftBundle: Bundle?): Boolean {
         return when (target.kind) {
             NotificationTargetKind.BUNCH_HOME -> targetAvailable(memberId, target.bunchId)
             NotificationTargetKind.MEMBERS -> targetAvailable(memberId, target.bunchId, requireContent = true)
             NotificationTargetKind.ROLE_PERMISSIONS,
             NotificationTargetKind.DRAFT_LIST -> hasMembership(memberId, target.bunchId)
             NotificationTargetKind.DRAFT -> {
-                if (!hasMembership(memberId, target.bunchId)) return false
-                val bundle = target.bundleId?.let { bundles.findById(it).orElse(null) }
-                bundle != null && bundle.bunchId == target.bunchId && bundle.status == BundleStatus.DRAFT &&
-                    access.isParticipant(memberId, bundle.id)
+                draftBundle != null && draftBundle.bunchId == target.bunchId &&
+                    draftBundle.status == BundleStatus.DRAFT && access.isParticipant(memberId, draftBundle.id)
             }
             NotificationTargetKind.BUNDLE,
             NotificationTargetKind.BUNDLE_COMMENTS -> {
