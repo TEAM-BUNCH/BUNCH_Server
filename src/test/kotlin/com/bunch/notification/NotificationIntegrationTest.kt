@@ -141,6 +141,47 @@ class NotificationIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `published draft of a bundle hidden by an administrator is unavailable and opens again when unhidden`() {
+        val owner = member()
+        val bunch = create(owner).id
+        val draft = bundles.saveAndFlush(Bundle(bunchId = bunch, createdBy = owner))
+        participants.saveAndFlush(BundleParticipant(bundleId = draft.id, memberId = owner))
+        val notification = save(owner, bunch, now, NotificationTarget(NotificationTargetKind.DRAFT, bunch, draft.id))
+        jdbc.update("UPDATE bundles SET status = 'PUBLISHED' WHERE id = ?", draft.id)
+        assertThat(service.open(owner, bunch, notification.id).publishedDraft?.bundleId).isEqualTo(draft.id)
+
+        jdbc.update("UPDATE bundles SET hidden_at = now() WHERE id = ?", draft.id)
+
+        val hidden = service.open(owner, bunch, notification.id)
+        assertThat(hidden.available).isFalse()
+        assertThat(hidden.publishedDraft).isNull()
+        assertThat(hidden.target).isNull()
+        assertThat(hidden.readAt).isNotNull()
+
+        jdbc.update("UPDATE bundles SET hidden_at = NULL WHERE id = ?", draft.id)
+
+        assertThat(service.open(owner, bunch, notification.id).publishedDraft?.bundleId).isEqualTo(draft.id)
+    }
+
+    @Test
+    fun `published draft is unavailable to a member who has left the bunch`() {
+        val owner = member()
+        val bunch = create(owner).id
+        val draft = bundles.saveAndFlush(Bundle(bunchId = bunch, createdBy = owner))
+        participants.saveAndFlush(BundleParticipant(bundleId = draft.id, memberId = owner))
+        val notification = save(owner, bunch, now, NotificationTarget(NotificationTargetKind.DRAFT, bunch, draft.id))
+        jdbc.update("UPDATE bundles SET status = 'PUBLISHED' WHERE id = ?", draft.id)
+        assertThat(service.open(owner, bunch, notification.id).publishedDraft?.bundleId).isEqualTo(draft.id)
+
+        jdbc.update("UPDATE bunch_memberships SET status = 'LEFT' WHERE member_id = ?", owner)
+
+        val left = service.open(owner, bunch, notification.id)
+        assertThat(left.available).isFalse()
+        assertThat(left.publishedDraft).isNull()
+        assertThat(left.target).isNull()
+    }
+
+    @Test
     fun `other bunch profile open uses the server current after its inbox membership ends`() {
         val owner = member()
         val inboxBunch = create(owner).id
