@@ -519,6 +519,45 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `a suspended current bunch cannot like, unlike or pin even when the interceptor was passed`() {
+        val actor = member()
+        val first = create(actor).id
+        val second = create(actor).id
+        val ad = advertisement()
+        advertisements.like(actor, ad)
+        suspend(second)
+        try {
+            // The service is called directly: the request already passed the interceptor with another current bunch.
+            assertError(ErrorCode.BUNCH_SUSPENDED) { advertisements.like(actor, ad) }
+            assertError(ErrorCode.BUNCH_SUSPENDED) { advertisements.unlike(actor, ad) }
+            assertError(ErrorCode.BUNCH_SUSPENDED) { advertisements.pin(actor, ad) }
+            assertThat(count("feed_advertisement_likes")).isEqualTo(1)
+            assertThat(count("pinned_places")).isEqualTo(0)
+
+            release(second)
+
+            assertThat(advertisements.unlike(actor, ad).likeCount).isEqualTo(0)
+            assertThat(advertisements.like(actor, ad).likeCount).isEqualTo(1)
+        } finally {
+            jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id IN (?, ?)", first, second)
+        }
+    }
+
+    @Test
+    fun `a suspended bunch that is not the current one does not stop a like`() {
+        val actor = member()
+        val first = create(actor).id
+        create(actor)
+        val ad = advertisement()
+        suspend(first)
+        try {
+            assertThat(advertisements.like(actor, ad).likeCount).isEqualTo(1)
+        } finally {
+            jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id = ?", first)
+        }
+    }
+
+    @Test
     fun `the feed card carries likes and hidden or ended advertisements cannot be liked`() {
         val actor = member()
         create(actor)
@@ -554,6 +593,18 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.likeCount").value(0))
             .andExpect(jsonPath("$.data.likedByCurrentBunch").value(false))
+    }
+
+    private fun suspend(bunch: Long) {
+        jdbc.update(
+            "INSERT INTO bunch_suspensions (bunch_id, period, started_at, ends_at) " +
+                "VALUES (?, 'PERMANENT', now(), NULL)",
+            bunch
+        )
+    }
+
+    private fun release(bunch: Long) {
+        jdbc.update("UPDATE bunch_suspensions SET released_at = now() WHERE bunch_id = ?", bunch)
     }
 
     private fun bearer(memberId: Long): String {

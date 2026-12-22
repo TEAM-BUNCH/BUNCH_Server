@@ -62,7 +62,9 @@ pinned, pinId, canPin, likeCount, likedByCurrentBunch}`, place는 `{provider, ex
   `likeCount`는 누른 번치 수이며 어느 번치가 보든 같다(차단·이용 제한으로 빼지 않는다).
   좋아요는 광고 단위다. 광고 선택·콕과 무관하고 알림을 보내지 않는다. 누른 회원은 저장하지 않는다.
   보이지 않는 광고는 `RESOURCE_001/404`, 소속 0개는 `BUNCH_010/409`,
-  이용 제한 중인 현재 번치는 `BUNCH_012/403`이다. 저장은 `feed_advertisement_likes`(V73)다.
+  이용 제한 중인 현재 번치는 `BUNCH_012/403`이다. 인터셉터를 지난 뒤 현재 번치가 제한된 번치로 바뀌어도 막도록
+  번치를 잠근 뒤 서비스에서 한 번 더 검사하며, 좋아요·취소·콕하기가 같은 잠금을 쓰므로 모두 적용된다(기능명세 5.2.6 로직 5).
+  저장은 `feed_advertisement_likes`(V73)다.
 - `PUT /api/v1/feed/advertisements/{advertisementId}/pin`: 본문 없이 실제 광고 장소를 콕.
   H가 회원→서버 현재 번치→실제 광고 행 순서로 잠근다.
   번치 잠금 뒤 refresh·현재 ACTIVE 소속을 재검사하고 광고 활성·개인 숨김을 검증한 뒤

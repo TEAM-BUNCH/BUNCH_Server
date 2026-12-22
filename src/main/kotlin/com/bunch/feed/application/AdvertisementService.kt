@@ -1,6 +1,7 @@
 package com.bunch.feed.application
 
 import com.bunch.social.application.FeedAccessService
+import com.bunch.bunch.application.BunchSuspensionGuard
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.feed.domain.Advertisement
 import com.bunch.feed.domain.AdvertisementPick
@@ -26,6 +27,7 @@ class AdvertisementService(
     private val access: FeedAccessService,
     private val members: MemberRepository,
     private val bunches: BunchRepository,
+    private val suspensions: BunchSuspensionGuard,
     private val entityManager: EntityManager,
     private val selector: AdvertisementSelector,
     private val pins: KokService,
@@ -203,13 +205,15 @@ class AdvertisementService(
         return bunchId
     }
 
-    // Lock in member -> current bunch -> advertisement order.
+    // Lock in member -> current bunch -> advertisement order. The interceptor looks at the bunch before the handler
+    // runs, so the bunch locked here is checked again: a switch in between may land on a suspended bunch (5.2.6).
     private fun lockActingBunch(userId: Long): Long {
         lockMember(userId)
         val actorBunchId = access.requireActor(userId).bunch.id
         val bunch = bunches.findLocked(actorBunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
         entityManager.refresh(bunch)
         if (access.requireActor(userId).bunch.id != actorBunchId) fail(ErrorCode.FORBIDDEN)
+        suspensions.requireNotSuspended(actorBunchId)
         return actorBunchId
     }
 
