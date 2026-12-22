@@ -1,13 +1,14 @@
 package com.bunch.feed.application
 
 import com.bunch.social.application.FeedAccessService
+import com.bunch.social.application.FeedViewer
 import com.bunch.global.image.ImageUrls
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.application.BundleAttributionService
 import com.bunch.bundle.application.BundleLocationService
-import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.feed.domain.FeedQueryRepository
 import com.bunch.feed.domain.FeedSegment
+import com.bunch.feed.api.dto.AdvertisementBatchResponse
 import com.bunch.feed.api.dto.FeedAdvertisementItem
 import com.bunch.feed.api.dto.FeedBunchInfo
 import com.bunch.feed.api.dto.FeedBundleCard
@@ -55,16 +56,34 @@ class FeedService(
         require(advertisementInterval > 0) { "bunch.feed.advertisement-interval must be positive" }
     }
 
-    private class Page(val response: FeedResponse, val picks: List<AdvertisementPick>)
+    /** What the read-only snapshot gave: the bundles of the page, before any advertisement is put between them. */
+    private data class Assembled(
+        val viewer: FeedViewer,
+        val size: Int,
+        val start: FeedCursor,
+        val next: FeedCursor,
+        val selected: List<Pair<Bundle, FeedSegment>>,
+        val cards: Map<Long, FeedBundleCard>,
+        val slots: List<Int>,
+        val followingBoundary: Int?,
+        val hasNext: Boolean
+    )
 
     fun get(userId: Long, size: Int = 20, cursor: String? = null): FeedResponse {
-        val page = requireNotNull(reads.execute { assemble(userId, size, cursor) })
-        // Saved apart from the read-only snapshot, so two refreshes at once do not fail each other.
-        if (page.picks.isNotEmpty()) advertisements.recordShown(userId, page.picks)
-        return page.response
+        val assembled = requireNotNull(reads.execute { assemble(userId, size, cursor) })
+        // Chosen and remembered apart from the read-only snapshot, under the member's lock, so two refreshes
+        // at once neither pick the same place nor overwrite each other's record.
+        val ads = advertisements.selectForFeed(
+            userId = userId,
+            bundleCount = assembled.selected.size,
+            slots = assembled.slots,
+            lastAdId = assembled.start.lastAdId,
+            shownInFeed = assembled.start.shownAdIds.toSet()
+        )
+        return respond(assembled, ads)
     }
 
-    private fun assemble(userId: Long, size: Int, cursor: String?): Page {
+    private fun assemble(userId: Long, size: Int, cursor: String?): Assembled {
         if (size !in 1..50) throw BusinessException(ErrorCode.INVALID_INPUT)
         val viewer = access.viewer(userId)
         val membershipContext = fingerprint(query.membershipContext(userId).map {
@@ -130,13 +149,11 @@ class FeedService(
         val slots = (1..selected.size)
             .filter { (start.bundleCount + it) % advertisementInterval == 0L }
             .take(FeedCursor.MAX_SHOWN_ADS - start.shownAdIds.size)
-        val ads = advertisements.selectForFeed(
-            userId = userId,
-            bundleCount = selected.size,
-            slots = slots,
-            lastAdId = start.lastAdId,
-            shownInFeed = start.shownAdIds.toSet()
-        )
+        return Assembled(viewer, size, start, next, selected, cards, slots, followingBoundary, hasNext)
+    }
+
+    private fun respond(assembled: Assembled, ads: AdvertisementBatchResponse): FeedResponse {
+        val (viewer, size, start, base, selected, cards, _, followingBoundary, hasNext) = assembled
         val adByPosition = ads.placements.associateBy { it.afterBundle }
         val items = mutableListOf<FeedItem>()
         selected.forEachIndexed { index, (bundle, segment) ->
@@ -145,12 +162,12 @@ class FeedService(
             adByPosition[index + 1]?.let { items += FeedAdvertisementItem(it.advertisement) }
         }
         if (followingBoundary == selected.size) items += FeedFollowingCaughtUpItem()
-        next = next.copy(
+        val next = base.copy(
             bundleCount = start.bundleCount + selected.size,
             lastAdId = ads.lastAdId,
             shownAdIds = start.shownAdIds + ads.picks.map { it.id }
         )
-        val response = FeedResponse(
+        return FeedResponse(
             anchorTime = start.anchorTime,
             currentBunchId = viewer.currentBunchId,
             canInteract = viewer.currentBunchId != null,
@@ -161,7 +178,6 @@ class FeedService(
             hasNext = hasNext,
             endReached = !hasNext
         )
-        return Page(response, ads.picks)
     }
 
     private fun cards(userId: Long, bundles: List<Bundle>): Map<Long, FeedBundleCard> {

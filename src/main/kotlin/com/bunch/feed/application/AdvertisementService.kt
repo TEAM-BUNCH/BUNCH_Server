@@ -5,6 +5,8 @@ import com.bunch.bunch.domain.BunchRepository
 import com.bunch.feed.domain.Advertisement
 import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.feed.domain.AdvertisementRepository
+import com.bunch.feed.domain.PlaceKey
+import com.bunch.feed.domain.ViewedPlaceRow
 import com.bunch.feed.api.dto.AdvertisementBatchResponse
 import com.bunch.feed.api.dto.AdvertisementPlacement
 import com.bunch.feed.api.dto.AdvertisementResponse
@@ -31,7 +33,13 @@ class AdvertisementService(
     private val imageUrls: ImageUrls,
     private val clock: Clock
 ) {
-    @Transactional(readOnly = true)
+    /**
+     * Chooses the advertisements for one page and remembers the places as shown, in one transaction under the
+     * member's lock. Two refreshes of one member at once therefore queue: the second reads what the first wrote,
+     * so neither picks the same last place nor erases the other's round (feed 6.1.5).
+     * A place counts as shown once it is put in a feed response, whether or not it is scrolled to.
+     */
+    @Transactional
     fun selectForFeed(
         userId: Long,
         bundleCount: Int,
@@ -45,47 +53,47 @@ class AdvertisementService(
         ) fail(ErrorCode.INVALID_INPUT)
         val viewer = access.viewer(userId)
         if (bundleCount == 0 || slots.isEmpty()) return AdvertisementBatchResponse(emptyList(), lastAdId)
+        // Read first only to skip the lock when there is nothing to show. What was shown is read after it.
         val candidates = advertisements.findEligible(userId, clock.instant()).associateBy { it.id }
         if (candidates.isEmpty()) return AdvertisementBatchResponse(emptyList(), lastAdId)
-        // A new feed has no previous place of its own, so the one shown last time counts.
-        val previous = lastAdId ?: advertisements.findLastViewed(userId)
-        val seen = advertisements.findSeenInCycle(userId).toSet()
-        val places = placeKeys(candidates, shownInFeed + seen + listOfNotNull(previous))
+        members.findLockedById(userId) ?: fail(ErrorCode.USER_NOT_FOUND)
+        val candidatePlaces = candidates.mapValues { (_, row) -> placeOf(row) }
+        val known = candidatePlaces + placesOfOthers(shownInFeed + listOfNotNull(lastAdId) - candidates.keys)
+        // A new feed has no previous place of its own, so the one shown last time counts. It does too when the
+        // cursor's last advertisement was deleted since, because nothing is known of its place any more.
+        val previous = lastAdId?.let(known::get) ?: advertisements.findLastViewed(userId)?.let(::placeOf)
+        val seen = advertisements.findSeenInCycle(userId).map(::placeOf).toSet()
         val selected = selector.select(
-            candidates = candidates.keys.toList(),
+            candidates = candidatePlaces,
             slots = slots.size,
-            lastAdId = previous,
-            shownInFeed = shownInFeed,
-            seenInCycle = seen,
-            placeOf = { places[it] ?: it }
+            previous = previous,
+            shownInFeed = shownInFeed.mapNotNull(known::get).toSet(),
+            seenInCycle = seen
         )
         val picks = selected.filterNotNull()
-        val selectedRows = picks.map { candidates.getValue(it.id) }
-        val cards = responses(selectedRows, viewer.currentBunchId)
+        recordShown(userId, picks)
+        val cards = responses(picks.map { candidates.getValue(it.id) }, viewer.currentBunchId)
         val placements = slots.zip(selected).mapNotNull { (afterBundle, pick) ->
             pick?.let { AdvertisementPlacement(afterBundle, cards.getValue(it.id)) }
         }
         return AdvertisementBatchResponse(placements, picks.lastOrNull()?.id ?: lastAdId, picks)
     }
 
-    /** A place counts as shown once it is put in a feed response, whether or not it is scrolled to. */
-    @Transactional
-    fun recordShown(userId: Long, picks: List<AdvertisementPick>) {
+    private fun recordShown(userId: Long, picks: List<AdvertisementPick>) {
         picks.forEach {
             if (it.startsCycle) advertisements.startNewCycle(userId)
-            advertisements.markViewed(userId, it.id)
+            advertisements.markViewed(userId, it.place.provider, it.place.externalId)
         }
     }
 
-    // An advertisement shown before may be hidden or over by now; its place still counts as shown.
-    private fun placeKeys(candidates: Map<Long, Advertisement>, shown: Set<Long>): Map<Long, Pair<String, String>> {
-        val others = shown - candidates.keys
-        val rows = candidates.values + if (others.isEmpty()) emptyList() else advertisements.findAllById(others)
-        return rows.associate { row ->
-            val place = row.place()
-            row.id to (place.provider to place.externalId)
-        }
-    }
+    // The cursor remembers advertisements by id. One hidden or over by now still has its place; one deleted has
+    // none, and is left out: it can no longer be shown, and its place is judged by the advertisements still there.
+    private fun placesOfOthers(ids: Set<Long>): Map<Long, PlaceKey> =
+        if (ids.isEmpty()) emptyMap() else advertisements.findAllById(ids).associate { it.id to placeOf(it) }
+
+    private fun placeOf(row: Advertisement) = PlaceKey(row.placeProvider, row.placeExternalId)
+
+    private fun placeOf(row: ViewedPlaceRow) = PlaceKey(row.provider, row.externalId)
 
     @Transactional(readOnly = true)
     fun read(userId: Long, advertisementId: Long): AdvertisementResponse {

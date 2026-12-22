@@ -15,10 +15,9 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
             AND (a.ends_at IS NULL OR a.ends_at > :now)
             AND NOT EXISTS (
             SELECT 1 FROM feed_advertisement_hides h
-            JOIN feed_advertisements hidden ON hidden.id = h.advertisement_id
             WHERE h.member_id = :memberId
-                AND hidden.place_provider = a.place_provider
-                AND hidden.place_external_id = a.place_external_id
+                AND h.place_provider = a.place_provider
+                AND h.place_external_id = a.place_external_id
         ) ORDER BY a.id
     """, nativeQuery = true)
     fun findEligible(memberId: Long, now: Instant): List<Advertisement>
@@ -28,32 +27,37 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
     fun findLocked(id: Long): Advertisement?
 
     // Hiding one advertisement hides its place, so another advertisement of that place is hidden too.
+    // The hide keeps the place it had when it was made; an advertisement moved to another place since
+    // is judged by the place it has now.
     @Query(value = """
-        SELECT EXISTS (SELECT 1 FROM feed_advertisement_hides h
-            JOIN feed_advertisements hidden ON hidden.id = h.advertisement_id
-            JOIN feed_advertisements a ON a.place_provider = hidden.place_provider
-                AND a.place_external_id = hidden.place_external_id
+        SELECT EXISTS (SELECT 1 FROM feed_advertisements a
+            JOIN feed_advertisement_hides h ON h.place_provider = a.place_provider
+                AND h.place_external_id = a.place_external_id
             WHERE h.member_id = :memberId AND a.id = :advertisementId)
     """, nativeQuery = true)
     fun isHidden(memberId: Long, advertisementId: Long): Boolean
 
     @Modifying
     @Query(value = """
-        INSERT INTO feed_advertisement_hides (member_id, advertisement_id, bunch_id)
-        VALUES (:memberId, :advertisementId, :bunchId) ON CONFLICT DO NOTHING
+        INSERT INTO feed_advertisement_hides (member_id, advertisement_id, bunch_id, place_provider, place_external_id)
+        SELECT :memberId, a.id, :bunchId, a.place_provider, a.place_external_id
+        FROM feed_advertisements a WHERE a.id = :advertisementId
+        ON CONFLICT DO NOTHING
     """, nativeQuery = true)
     fun hide(memberId: Long, advertisementId: Long, bunchId: Long?): Int
 
     @Query(value = """
-        SELECT advertisement_id FROM feed_advertisement_views WHERE member_id = :memberId AND in_cycle
+        SELECT place_provider AS "provider", place_external_id AS "externalId"
+        FROM feed_advertisement_views WHERE member_id = :memberId AND in_cycle
     """, nativeQuery = true)
-    fun findSeenInCycle(memberId: Long): List<Long>
+    fun findSeenInCycle(memberId: Long): List<ViewedPlaceRow>
 
     @Query(value = """
-        SELECT advertisement_id FROM feed_advertisement_views WHERE member_id = :memberId
+        SELECT place_provider AS "provider", place_external_id AS "externalId"
+        FROM feed_advertisement_views WHERE member_id = :memberId
         ORDER BY view_order DESC LIMIT 1
     """, nativeQuery = true)
-    fun findLastViewed(memberId: Long): Long?
+    fun findLastViewed(memberId: Long): ViewedPlaceRow?
 
     @Modifying
     @Query(value = "UPDATE feed_advertisement_views SET in_cycle = FALSE WHERE member_id = :memberId",
@@ -62,12 +66,12 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
 
     @Modifying
     @Query(value = """
-        INSERT INTO feed_advertisement_views (member_id, advertisement_id, in_cycle, view_order)
-        VALUES (:memberId, :advertisementId, TRUE, nextval('feed_advertisement_view_order'))
-        ON CONFLICT (member_id, advertisement_id)
+        INSERT INTO feed_advertisement_views (member_id, place_provider, place_external_id, in_cycle, view_order)
+        VALUES (:memberId, :provider, :externalId, TRUE, nextval('feed_advertisement_view_order'))
+        ON CONFLICT (member_id, place_provider, place_external_id)
         DO UPDATE SET in_cycle = TRUE, view_order = EXCLUDED.view_order
     """, nativeQuery = true)
-    fun markViewed(memberId: Long, advertisementId: Long): Int
+    fun markViewed(memberId: Long, provider: String, externalId: String): Int
 
     @Modifying
     @Query(value = """
