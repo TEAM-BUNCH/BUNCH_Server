@@ -20,7 +20,11 @@ data class FeedCursor(
     val shownAdIds: List<Long> = emptyList()
 ) {
     companion object {
-        /** Keeps the token within its length limit. No more advertisements are added past this. */
-        const val MAX_SHOWN_ADS = 300
+        /**
+         * Keeps an issued token within the 4,096 characters the codec accepts. The ids are at most 19 digits, and
+         * with every other field at its longest 130 of them still fit, so 100 leaves room. No more advertisements
+         * are added past this. FeedCursorCodecTest holds the bound with ids of that length.
+         */
+        const val MAX_SHOWN_ADS = 100
     }
 }
