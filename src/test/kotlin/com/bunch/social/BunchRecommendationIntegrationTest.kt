@@ -191,6 +191,39 @@ class BunchRecommendationIntegrationTest : BunchIntegrationSupport() {
         assertThat(recommendations.recommend(viewer).items.map { it.bunch.id }).containsExactly(other)
     }
 
+    @Test
+    fun `bunch whose only public bundle was hidden is not a candidate`() {
+        val viewer = member()
+        create(viewer, "Mine")
+        val hidden = publicBunch("HiddenBundle")
+        val kept = publicBunch("KeptBundle")
+        jdbc.update("UPDATE bundles SET hidden_at = now() WHERE bunch_id = ?", hidden)
+
+        val items = recommendations.recommend(viewer, Random(3)).items
+
+        assertThat(items.map { it.bunch.id }).containsExactly(kept)
+    }
+
+    @Test
+    fun `suspended and withdrawn members do not make a member relation`() {
+        val viewer = member()
+        val mine = create(viewer, "Mine").id
+        val bySuspended = publicBunch("BySuspended")
+        val byWithdrawn = publicBunch("ByWithdrawn")
+        val suspended = member()
+        val withdrawn = member()
+        listOf(suspended, withdrawn).forEach { join(mine, it) }
+        join(bySuspended, suspended)
+        join(byWithdrawn, withdrawn)
+        jdbc.update("UPDATE members SET account_status = 'SUSPENDED' WHERE id = ?", suspended)
+        jdbc.update("UPDATE members SET account_status = 'WITHDRAWN' WHERE id = ?", withdrawn)
+
+        val items = recommendations.recommend(viewer, Random(5)).items
+
+        assertThat(items.map { it.bunch.id }).containsExactlyInAnyOrder(bySuspended, byWithdrawn)
+        assertThat(items.map { it.reason.type }).containsOnly(RecommendationReasonType.RECENT_BUNDLE)
+    }
+
     private fun publicBunch(
         name: String,
         bundle: Boolean = true,
