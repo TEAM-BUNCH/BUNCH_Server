@@ -7,6 +7,7 @@ import com.bunch.global.security.TokenProvider
 import com.bunch.social.application.BunchRecentSearchService
 import com.bunch.social.application.BunchSocialService
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -38,6 +39,12 @@ class BunchRecentSearchIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var sessions: RefreshTokenRepository
+
+    // A suspension record stays when its bunch is deleted, so the shared cleanup does not remove it.
+    @AfterEach
+    fun removeSuspensions() {
+        jdbc.update("DELETE FROM bunch_suspensions")
+    }
 
     @Test
     fun `recent searches and recommendations are served over http`() {

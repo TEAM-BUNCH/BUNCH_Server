@@ -4,6 +4,7 @@ import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.social.api.dto.RecommendationReasonType
 import com.bunch.social.application.BunchRecommendationService
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -15,6 +16,12 @@ import java.util.Random
 class BunchRecommendationIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var recommendations: BunchRecommendationService
+
+    // A suspension record stays when its bunch is deleted, so the shared cleanup does not remove it.
+    @AfterEach
+    fun removeSuspensions() {
+        jdbc.update("DELETE FROM bunch_suspensions")
+    }
 
     @Test
     fun `bunch followed by one followed bunch gets that bunch as the reason`() {
