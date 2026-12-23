@@ -42,7 +42,7 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
         INSERT INTO feed_advertisement_hides (member_id, advertisement_id, bunch_id, place_provider, place_external_id)
         SELECT :memberId, a.id, :bunchId, a.place_provider, a.place_external_id
         FROM feed_advertisements a WHERE a.id = :advertisementId
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (member_id, advertisement_id, place_provider, place_external_id) DO NOTHING
     """, nativeQuery = true)
     fun hide(memberId: Long, advertisementId: Long, bunchId: Long?): Int
 

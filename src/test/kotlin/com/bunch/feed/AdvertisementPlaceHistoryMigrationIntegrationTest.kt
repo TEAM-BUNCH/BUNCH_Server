@@ -71,6 +71,17 @@ class AdvertisementPlaceHistoryMigrationIntegrationTest @Autowired constructor(
                     schema
                 )
             ).doesNotContain("advertisement_id")
+            assertThat(
+                jdbc.queryForList(
+                    """SELECT kcu.column_name FROM information_schema.table_constraints tc
+                        JOIN information_schema.key_column_usage kcu
+                            ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
+                        WHERE tc.table_schema = ? AND tc.table_name = 'feed_advertisement_hides'
+                            AND tc.constraint_type = 'PRIMARY KEY'""",
+                    String::class.java,
+                    schema
+                )
+            ).containsExactlyInAnyOrder("member_id", "advertisement_id", "place_provider", "place_external_id")
             // The place stays counted when its advertisement is deleted.
             jdbc.update("DELETE FROM $schema.feed_advertisements WHERE id IN (?, ?)", firstOfA, secondOfA)
             assertThat(jdbc.queryForObject("SELECT count(*) FROM $schema.feed_advertisement_views", Long::class.java))

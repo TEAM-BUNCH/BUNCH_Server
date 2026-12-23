@@ -14,6 +14,12 @@ ALTER TABLE feed_advertisement_hides
     ALTER COLUMN place_provider SET NOT NULL,
     ALTER COLUMN place_external_id SET NOT NULL;
 
+-- One advertisement can be hidden once for each place it has had. The place an advertisement was moved to
+-- is hidden by its own row, while the row of the place it left stays.
+ALTER TABLE feed_advertisement_hides DROP CONSTRAINT feed_advertisement_hides_pkey;
+ALTER TABLE feed_advertisement_hides
+    ADD PRIMARY KEY (member_id, advertisement_id, place_provider, place_external_id);
+
 CREATE INDEX ix_advertisement_hides_member_place
     ON feed_advertisement_hides (member_id, place_provider, place_external_id);
 

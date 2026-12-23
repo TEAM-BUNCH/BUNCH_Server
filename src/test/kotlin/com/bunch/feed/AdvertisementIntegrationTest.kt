@@ -283,6 +283,22 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
                 hidden
             )
         ).isEqualTo("a")
+
+        // The member hides the advertisement again, now at place b. Place a keeps its row, and place b gets its own.
+        advertisements.hide(visitor, hidden)
+
+        assertThat(rows.isHidden(visitor, hidden)).isTrue()
+        assertThat(rows.isHidden(visitor, sameOldPlace)).isTrue()
+        assertThat(rows.isHidden(visitor, target)).isTrue()
+        assertThat(rows.findEligible(visitor, Instant.now())).isEmpty()
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.read(visitor, hidden) }
+        assertThat(hiddenPlaces(visitor, hidden)).containsExactly("a", "b")
+
+        // The same request again changes nothing.
+        advertisements.hide(visitor, hidden)
+
+        assertThat(hiddenPlaces(visitor, hidden)).containsExactly("a", "b")
+        assertThat(rows.findEligible(visitor, Instant.now())).isEmpty()
     }
 
     @Test
@@ -629,6 +645,14 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
     }
 
     /** The operator edits the advertisement so that it introduces another place. */
+    private fun hiddenPlaces(member: Long, advertisement: Long): List<String> = jdbc.queryForList(
+        "SELECT place_external_id FROM feed_advertisement_hides WHERE member_id = ? AND advertisement_id = ? " +
+            "ORDER BY place_external_id",
+        String::class.java,
+        member,
+        advertisement
+    )
+
     private fun movePlace(advertisement: Long, externalId: String) {
         jdbc.update("UPDATE feed_advertisements SET place_external_id = ? WHERE id = ?", externalId, advertisement)
     }
