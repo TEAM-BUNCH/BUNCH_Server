@@ -194,9 +194,9 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
             assertThat(job.bunchId).isEqualTo(bunch.id)
             assertThat(job.notificationId).isNull()
             assertThat(job.payload.notificationId).isNull()
-            assertThat(job.payload.aps.alert.title).isEqualTo("번치 이용 정지 안내")
+            assertThat(job.payload.aps.alert.title).isEqualTo("퇴근런클럽 번치의 이용이 제한됐어요")
             assertThat(job.payload.aps.alert.body)
-                .isEqualTo("퇴근런클럽 번치가 운영 정책 위반으로 2026.11.30까지 이용 정지됐어요.")
+                .isEqualTo("운영정책 위반으로 2026년 11월 30일까지 이용할 수 없어요.")
             assertThat(job.payload.target).containsEntry("kind", "BUNCH_SUSPENSION")
             assertThat((job.payload.target["bunchId"] as Number).toLong()).isEqualTo(bunch.id)
         }
@@ -216,9 +216,9 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         assertThat(expiredReleaseJobs).allSatisfy { job ->
             assertThat(job.bunchId).isEqualTo(bunch.id)
             assertThat(job.notificationId).isNull()
-            assertThat(job.payload.aps.alert.title).isEqualTo("번치 이용 정지 해제 안내")
+            assertThat(job.payload.aps.alert.title).isEqualTo("퇴근런클럽 번치의 이용 제한이 풀렸어요")
             assertThat(job.payload.aps.alert.body)
-                .isEqualTo("퇴근런클럽 번치의 이용 정지가 풀렸어요. 지금부터 다시 이용할 수 있어요.")
+                .isEqualTo("지금부터 다시 이용할 수 있어요.")
             assertThat(job.payload.target).containsEntry("kind", "BUNCH_HOME")
             assertThat((job.payload.target["bunchId"] as Number).toLong()).isEqualTo(bunch.id)
         }
@@ -234,7 +234,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         assertThat(permanentJobs.map { it.recipientMemberId }).containsExactlyInAnyOrder(owner, member2)
         assertThat(permanentJobs).allSatisfy {
             assertThat(it.payload.aps.alert.body)
-                .isEqualTo("퇴근런클럽 번치가 운영 정책 위반으로 영구 이용 정지됐어요.")
+                .isEqualTo("운영정책 위반으로 더 이상 이용할 수 없어요.")
         }
         assertThat(pushWorker.runOnce()).isEqualTo(2)
 
@@ -245,7 +245,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         assertThat(adminReleaseJobs.map { it.recipientMemberId }).containsExactlyInAnyOrder(owner, member2)
         assertThat(adminReleaseJobs).allSatisfy {
             assertThat(it.payload.aps.alert.body)
-                .isEqualTo("퇴근런클럽 번치의 이용 정지가 풀렸어요. 지금부터 다시 이용할 수 있어요.")
+                .isEqualTo("지금부터 다시 이용할 수 있어요.")
         }
         assertThat(pushWorker.runOnce()).isEqualTo(2)
         assertThat(
@@ -296,9 +296,9 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         assertThat(suspendedJob.bunchId).isNull()
         assertThat(suspendedJob.notificationId).isNull()
         assertThat(suspendedJob.payload.notificationId).isNull()
-        assertThat(suspendedJob.payload.aps.alert.title).isEqualTo("이용 정지 안내")
+        assertThat(suspendedJob.payload.aps.alert.title).isEqualTo("BUNCH 이용이 제한됐어요")
         assertThat(suspendedJob.payload.aps.alert.body)
-            .isEqualTo("운영 정책 위반으로 2026.11.30까지 BUNCH 이용이 정지됐어요.")
+            .isEqualTo("운영정책 위반으로 2026년 11월 30일까지 이용할 수 없어요.")
         assertThat(suspendedJob.payload.target).containsExactlyEntriesOf(mapOf("kind" to "MEMBER_SUSPENSION"))
         assertThat(pushWorker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(suspendedJob.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
@@ -312,9 +312,9 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         assertThat(expiredReleaseJob.recipientMemberId).isEqualTo(writer)
         assertThat(expiredReleaseJob.bunchId).isNull()
         assertThat(expiredReleaseJob.notificationId).isNull()
-        assertThat(expiredReleaseJob.payload.aps.alert.title).isEqualTo("이용 정지 해제 안내")
+        assertThat(expiredReleaseJob.payload.aps.alert.title).isEqualTo("BUNCH 이용 제한이 풀렸어요")
         assertThat(expiredReleaseJob.payload.aps.alert.body)
-            .isEqualTo("이용 정지가 풀렸어요. 지금부터 다시 BUNCH를 이용할 수 있어요.")
+            .isEqualTo("지금부터 다시 BUNCH를 이용할 수 있어요.")
         assertThat(expiredReleaseJob.payload.target).containsExactlyEntriesOf(mapOf("kind" to "APP_HOME"))
         assertThat(pushWorker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(expiredReleaseJob.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
@@ -327,7 +327,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         val permanentJob = jobs.findAll()
             .single { it.type == NotificationType.MEMBER_SUSPENDED && it.status == PushJobStatus.PENDING }
         assertThat(permanentJob.payload.aps.alert.body)
-            .isEqualTo("운영 정책 위반으로 BUNCH 이용이 영구 정지됐어요.")
+            .isEqualTo("운영정책 위반으로 더 이상 이용할 수 없어요.")
         assertThat(pushWorker.runOnce()).isEqualTo(1)
 
         now = now.plusSeconds(60)
@@ -335,7 +335,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         val adminReleaseJob = jobs.findAll()
             .single { it.type == NotificationType.MEMBER_SUSPENSION_RELEASED && it.status == PushJobStatus.PENDING }
         assertThat(adminReleaseJob.payload.aps.alert.body)
-            .isEqualTo("이용 정지가 풀렸어요. 지금부터 다시 BUNCH를 이용할 수 있어요.")
+            .isEqualTo("지금부터 다시 BUNCH를 이용할 수 있어요.")
         assertThat(pushWorker.runOnce()).isEqualTo(1)
         assertThat(count("notifications")).isZero()
     }

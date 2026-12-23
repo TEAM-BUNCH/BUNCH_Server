@@ -84,6 +84,9 @@ reco:
     backfill:
       enabled: ${RECO_COMBINATION_BACKFILL_ENABLED:false}
 bunch:
+  feed:
+    # Bundles between two BUNCH SPOT cards (feed 6.1.5).
+    advertisement-interval: ${BUNCH_FEED_ADVERTISEMENT_INTERVAL:4}
   bundle:
     stage-thresholds: ${BUNCH_BUNDLE_STAGE_THRESHOLDS:0,2,6,10}
   invitation-base-url: ${BUNCH_INVITATION_BASE_URL:http://localhost:3000/invite}

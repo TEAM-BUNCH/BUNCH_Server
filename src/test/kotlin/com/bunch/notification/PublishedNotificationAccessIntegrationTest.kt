@@ -112,6 +112,49 @@ class PublishedNotificationAccessIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `bundle hidden by an administrator is closed to its own bunch for open and delivery`() {
+        val recipient = member()
+        val inbox = create(recipient).id
+        val bundle = published(recipient, inbox)
+        val notification = save(recipient, inbox, bundle, inbox, inbox)
+        val bundleTarget = NotificationTarget(
+            kind = NotificationTargetKind.BUNDLE,
+            bunchId = inbox,
+            bundleId = bundle,
+            targetBunchId = inbox
+        )
+        assertThat(service.open(recipient, inbox, notification.id).available).isTrue()
+        assertThat(publishedAccess.canOpen(recipient, bundleTarget)).isTrue()
+        assertThat(publishedAccess.canDeliver(inbox, bundleTarget)).isTrue()
+
+        jdbc.update("UPDATE bundles SET hidden_at = now() WHERE id = ?", bundle)
+
+        val hidden = service.open(recipient, inbox, notification.id)
+        assertThat(hidden.available).isFalse()
+        assertThat(hidden.target).isNull()
+        assertThat(hidden.readAt).isNotNull()
+        assertThat(publishedAccess.canOpen(recipient, notification.target)).isFalse()
+        assertThat(publishedAccess.canOpen(recipient, bundleTarget)).isFalse()
+        assertThat(publishedAccess.canDeliver(inbox, notification.target)).isFalse()
+        assertThat(publishedAccess.canDeliver(inbox, bundleTarget)).isFalse()
+    }
+
+    @Test
+    fun `bundle opens again once the administrator hide is lifted`() {
+        val recipient = member()
+        val inbox = create(recipient).id
+        val bundle = published(recipient, inbox)
+        val notification = save(recipient, inbox, bundle, inbox, inbox)
+        jdbc.update("UPDATE bundles SET hidden_at = now() WHERE id = ?", bundle)
+        assertThat(service.open(recipient, inbox, notification.id).available).isFalse()
+
+        jdbc.update("UPDATE bundles SET hidden_at = NULL WHERE id = ?", bundle)
+
+        assertThat(service.open(recipient, inbox, notification.id).available).isTrue()
+        assertThat(publishedAccess.canDeliver(inbox, notification.target)).isTrue()
+    }
+
+    @Test
     fun `delivery keeps inbox context while opening follows server current bunch`() {
         val recipient = member()
         val inbox = create(recipient).id
