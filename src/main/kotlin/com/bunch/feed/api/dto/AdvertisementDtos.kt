@@ -34,6 +34,6 @@ data class AdvertisementPlacement(
 data class AdvertisementBatchResponse(
     val placements: List<AdvertisementPlacement>,
     val lastAdId: Long?,
-    /** What to remember as shown; the feed saves it after assembling the page. */
+    /** What was chosen, already remembered as shown; the feed keeps the ids in its cursor. */
     val picks: List<AdvertisementPick> = emptyList()
 )

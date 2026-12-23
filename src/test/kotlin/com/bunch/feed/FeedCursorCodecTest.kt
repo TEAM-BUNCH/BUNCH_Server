@@ -6,6 +6,7 @@ import com.bunch.social.application.FeedViewer
 import com.bunch.feed.application.FeedCursorCodec
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
@@ -39,6 +40,34 @@ class FeedCursorCodecTest {
     fun `round trip preserves publication precision and pagination and ad context`() {
         assertThat(decode(codec.encode(cursor))).isEqualTo(cursor)
         assertThat(codec.encode(cursor)).doesNotContain("anchorTime", "FOLLOWING")
+    }
+
+    @Test
+    fun `a cursor the server issues at the advertisement limit is accepted again with the longest ids`() {
+        // Every id as long as a Long can be: the most the cursor can ever take in.
+        val longest = FeedViewer(Long.MAX_VALUE - 1, Long.MAX_VALUE - 2)
+        val full = cursor.copy(
+            lastId = Long.MAX_VALUE - 3,
+            viewerId = longest.memberId,
+            currentBunchId = longest.currentBunchId,
+            bundleCount = Long.MAX_VALUE - 60,
+            lastAdId = Long.MAX_VALUE,
+            shownAdIds = List(FeedCursor.MAX_SHOWN_ADS) { Long.MAX_VALUE - it }
+        )
+
+        // The server writes dates as text (Spring Boot's default), which is longer than the numbers used above.
+        val server = FeedCursorCodec(mapper.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS))
+
+        val token = server.encode(full)
+
+        assertThat(token.length).isLessThanOrEqualTo(4096)
+        assertThat(server.decode(token, longest, membership, following, now)).isEqualTo(full)
+    }
+
+    @Test
+    fun `more advertisements than the limit are not accepted`() {
+        val over = cursor.copy(shownAdIds = List(FeedCursor.MAX_SHOWN_ADS + 1) { it + 1L })
+        expect(ErrorCode.INVALID_INPUT) { decode(codec.encode(over)) }
     }
 
     @Test

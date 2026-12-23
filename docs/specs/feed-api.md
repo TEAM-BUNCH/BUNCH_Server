@@ -69,7 +69,8 @@ signed URL이고, `bunch.imageUrl`과 `participants[].imageUrl`은 `profile.jpg`
 `segment / anchorTime / lastTime / lastId / viewerId / currentBunchId /
 membershipContext / followingContext / followingSeen / bundleCount / lastAdId / shownAdIds`를 담는다.
 공개 시작점만 lastTime/lastId가 함께 null이다. bundleCount는 전체 누적 번들 수,
-lastAdId는 마지막 실제 광고 ID, shownAdIds는 이 피드에 넣은 광고 ID(최대 300, 넘으면 광고를 더 넣지 않음)다.
+lastAdId는 마지막 실제 광고 ID, shownAdIds는 이 피드에 넣은 광고 ID(최대 100, 넘으면 광고를 더 넣지 않음)다.
+100은 ID가 모두 Long 최대 자릿수여도 서버가 낸 커서가 4,096자 제한을 넘지 않도록 정한 값이다.
 JWT 비밀키·암호화 키·콘텐츠 snapshot·번들 조회 이력·세션 캐시는 추가하지 않는다.
 광고 노출 이력만 [광고 계약](feed-ads.md)에 따라 저장한다.
 커서는 접근 자격 증명이 아니므로 파싱 이후에도 모든 DB 접근 조건을 적용한다.
