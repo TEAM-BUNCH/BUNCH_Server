@@ -1,5 +1,6 @@
 package com.bunch.feed.api.dto
 
+import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.place.domain.PlaceDetails
 
 data class AdvertisementResponse(
@@ -24,5 +25,7 @@ data class AdvertisementPlacement(
 
 data class AdvertisementBatchResponse(
     val placements: List<AdvertisementPlacement>,
-    val lastAdId: Long?
+    val lastAdId: Long?,
+    /** What was chosen, already remembered as shown; the feed keeps the ids in its cursor. */
+    val picks: List<AdvertisementPick> = emptyList()
 )
