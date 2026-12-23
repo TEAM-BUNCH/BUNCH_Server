@@ -1,5 +1,6 @@
 package com.bunch.social.application
 
+import com.bunch.bunch.application.BunchSuspensionGuard
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageUrls
@@ -19,6 +20,7 @@ class BunchRecentSearchService(
     private val access: BunchSocialAccessService,
     private val feedAccess: FeedAccessService,
     private val members: MemberRepository,
+    private val suspensions: BunchSuspensionGuard,
     private val recent: BunchRecentSearchRepository,
     private val cards: BunchFollowRepository,
     private val imageUrls: ImageUrls,
@@ -67,10 +69,13 @@ class BunchRecentSearchService(
         return feedAccess.visibleBunchIds(userId, ids) - recent.findSuspendedBunchIds(ids, clock.instant())
     }
 
-    // The member is locked so that two saves of one member cannot leave more than the limit.
+    // The member is locked so that two saves of one member cannot leave more than the limit. What is kept or removed is
+    // done in the name of the current bunch, which a suspension may have reached after the interceptor (5.2.6 logic 5).
     private fun lockedCurrent(userId: Long): Long {
         members.findLockedById(userId)?.requireCompleted() ?: fail(ErrorCode.USER_NOT_FOUND)
-        return access.current(userId)?.bunch?.id ?: fail(ErrorCode.CURRENT_BUNCH_REQUIRED)
+        val currentId = access.current(userId)?.bunch?.id ?: fail(ErrorCode.CURRENT_BUNCH_REQUIRED)
+        suspensions.requireNotSuspended(currentId)
+        return currentId
     }
 
     private fun positive(id: Long) {

@@ -20,6 +20,9 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -185,25 +188,9 @@ class BunchRecentSearchIntegrationTest : BunchIntegrationSupport() {
         listOf(kept, deleted, blocked, blocking, suspended).forEach { recent.save(viewer, it) }
 
         jdbc.update("DELETE FROM bunches WHERE id = ?", deleted)
-        jdbc.update(
-            "INSERT INTO bunch_blocks (blocker_bunch_id, blocked_bunch_id, created_by_member_id, created_at) " +
-                "VALUES (?, ?, ?, now())",
-            current,
-            blocked,
-            viewer
-        )
-        jdbc.update(
-            "INSERT INTO bunch_blocks (blocker_bunch_id, blocked_bunch_id, created_by_member_id, created_at) " +
-                "VALUES (?, ?, ?, now())",
-            blocking,
-            current,
-            viewer
-        )
-        jdbc.update(
-            "INSERT INTO bunch_suspensions (bunch_id, period, started_at, ends_at) " +
-                "VALUES (?, 'DAYS_7', now() - interval '1 day', now() + interval '6 days')",
-            suspended
-        )
+        block(current, blocked, viewer)
+        block(blocking, current, viewer)
+        suspend(suspended)
 
         assertThat(recent.list(viewer).items.map { it.bunch.id }).containsExactly(kept)
     }
@@ -213,13 +200,7 @@ class BunchRecentSearchIntegrationTest : BunchIntegrationSupport() {
         val viewer = member()
         val current = create(viewer, "Mine").id
         val blocked = other("blocked")
-        jdbc.update(
-            "INSERT INTO bunch_blocks (blocker_bunch_id, blocked_bunch_id, created_by_member_id, created_at) " +
-                "VALUES (?, ?, ?, now())",
-            current,
-            blocked,
-            viewer
-        )
+        block(current, blocked, viewer)
 
         assertError(ErrorCode.BUNCH_PROFILE_UNAVAILABLE) { recent.save(viewer, blocked) }
         assertError(ErrorCode.BUNCH_PROFILE_UNAVAILABLE) { recent.save(viewer, 999_999_999L) }
@@ -269,6 +250,109 @@ class BunchRecentSearchIntegrationTest : BunchIntegrationSupport() {
         assertThat(count("bunch_follows")).isEqualTo(1)
         assertThat(jdbc.queryForObject("SELECT id FROM bunch_follows", Long::class.java)).isEqualTo(ba.followId)
         assertThat(ab.followId).isNotEqualTo(ba.followId)
+    }
+
+    @Test
+    fun `a bunch hidden for a while comes back when the cause is gone`() {
+        val viewer = member()
+        val current = create(viewer, "Mine").id
+        val blocked = other("blocked")
+        val suspended = other("suspended")
+        val kept = other("kept")
+        listOf(kept, blocked, suspended).forEach { recent.save(viewer, it) }
+        block(current, blocked, viewer)
+        suspend(suspended)
+        assertThat(recent.list(viewer).items.map { it.bunch.id }).containsExactly(kept)
+
+        jdbc.update("DELETE FROM bunch_blocks")
+        release(suspended)
+
+        assertThat(recent.list(viewer).items.map { it.bunch.id }).containsExactly(suspended, blocked, kept)
+    }
+
+    @Test
+    fun `bunches that are hidden still take their places of the ten`() {
+        val viewer = member()
+        val current = create(viewer, "Mine").id
+        val targets = List(10) { other("t$it") }
+        targets.forEach { recent.save(viewer, it) }
+        block(current, targets[5], viewer)
+        assertThat(recent.list(viewer).items).hasSize(9)
+
+        val newest = other("newest")
+        recent.save(viewer, newest)
+
+        assertThat(count("bunch_recent_searches")).isEqualTo(10)
+        val shown = listOf(newest) + listOf(9, 8, 7, 6, 4, 3, 2, 1).map { targets[it] }
+        assertThat(recent.list(viewer).items.map { it.bunch.id }).containsExactlyElementsOf(shown)
+    }
+
+    @Test
+    fun `a suspended current bunch keeps and removes nothing even when the request got past the interceptor`() {
+        val viewer = member()
+        val current = create(viewer, "Mine").id
+        val target = other("target")
+        recent.save(viewer, target)
+        suspend(current)
+
+        assertError(ErrorCode.BUNCH_SUSPENDED) { recent.save(viewer, other("another")) }
+        assertError(ErrorCode.BUNCH_SUSPENDED) { recent.delete(viewer, target) }
+        assertError(ErrorCode.BUNCH_SUSPENDED) { recent.deleteAll(viewer) }
+        assertThat(count("bunch_recent_searches")).isEqualTo(1)
+
+        release(current)
+        recent.delete(viewer, target)
+        assertThat(count("bunch_recent_searches")).isZero()
+    }
+
+    @Test
+    fun `saves of one member at the same time never leave more than ten`() {
+        val viewer = member()
+        create(viewer, "Mine")
+        val targets = List(24) { other("c$it") }
+
+        repeat(5) {
+            val start = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(targets.size)
+            try {
+                val saves = targets.map { target ->
+                    pool.submit {
+                        start.await()
+                        recent.save(viewer, target)
+                    }
+                }
+                start.countDown()
+                saves.forEach { it.get(30, TimeUnit.SECONDS) }
+            } finally {
+                pool.shutdownNow()
+            }
+
+            assertThat(count("bunch_recent_searches")).isEqualTo(10)
+            assertThat(recent.list(viewer).items).hasSize(10)
+            recent.deleteAll(viewer)
+        }
+    }
+
+    private fun block(blocker: Long, blocked: Long, memberId: Long) {
+        jdbc.update(
+            "INSERT INTO bunch_blocks (blocker_bunch_id, blocked_bunch_id, created_by_member_id, created_at) " +
+                "VALUES (?, ?, ?, now())",
+            blocker,
+            blocked,
+            memberId
+        )
+    }
+
+    private fun suspend(bunchId: Long) {
+        jdbc.update(
+            "INSERT INTO bunch_suspensions (bunch_id, period, started_at, ends_at) " +
+                "VALUES (?, 'DAYS_7', now() - interval '1 day', now() + interval '6 days')",
+            bunchId
+        )
+    }
+
+    private fun release(bunchId: Long) {
+        jdbc.update("UPDATE bunch_suspensions SET released_at = now() WHERE bunch_id = ?", bunchId)
     }
 
     private fun other(name: String): Long = create(member(), name).id
