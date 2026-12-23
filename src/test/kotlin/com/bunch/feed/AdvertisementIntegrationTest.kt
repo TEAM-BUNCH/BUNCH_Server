@@ -675,6 +675,46 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `a like neither pins the place nor is changed by pinning it`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+
+        advertisements.like(actor, ad)
+
+        assertThat(count("pinned_places")).isEqualTo(0)
+        assertThat(advertisements.read(actor, ad).pinned).isFalse()
+
+        advertisements.pin(actor, ad)
+
+        assertThat(advertisements.read(actor, ad).likedByCurrentBunch).isTrue()
+        assertThat(advertisements.read(actor, ad).likeCount).isEqualTo(1)
+
+        advertisements.unlike(actor, ad)
+
+        assertThat(advertisements.read(actor, ad).pinned).isTrue()
+        assertThat(count("pinned_places")).isEqualTo(1)
+        assertThat(advertisements.read(actor, ad).likeCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `likes do not decide which advertisement is chosen`() {
+        val liked = advertisement(externalId = "liked")
+        val some = advertisement(externalId = "some")
+        val none = advertisement(externalId = "none")
+        List(3) { member().also { create(it) } }.forEach { advertisements.like(it, liked) }
+        member().also { create(it) }.let { advertisements.like(it, some) }
+
+        // Each viewer is new, so the first choice is open among all places whatever their likes are.
+        // With 60 viewers a place that had no chance would be missed, while chance alone misses one in ten billion.
+        val firstChoices = List(60) {
+            advertisements.selectForFeed(member(), 4, listOf(4), null).placements.single().advertisement.id
+        }
+
+        assertThat(firstChoices.toSet()).containsExactlyInAnyOrder(liked, some, none)
+    }
+
+    @Test
     fun `likes follow the current bunch and are seen by a member without a bunch`() {
         val actor = member()
         create(actor)
