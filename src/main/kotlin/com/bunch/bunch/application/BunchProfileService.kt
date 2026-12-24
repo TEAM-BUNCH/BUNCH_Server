@@ -1,5 +1,6 @@
 package com.bunch.bunch.application
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.bunch.domain.Bunch
 import com.bunch.bunch.domain.BunchActionOperation
 import com.bunch.social.domain.BunchFollowRepository
@@ -27,6 +28,7 @@ import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.notification.application.NotificationWriter
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -53,6 +55,7 @@ class BunchProfileService(
     private val images: ProfileImageStorage,
     private val imageAssets: ImageAssetService,
     private val profanity: ProfanityFilter,
+    private val events: ApplicationEventPublisher,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager
 ) {
@@ -117,6 +120,7 @@ class BunchProfileService(
                     context.bunch.visibility = input.visibility
                     context.bunch.profileImageAsset = newAsset
                     context.bunch.profileVersion++
+                    events.publishEvent(BunchHomeChangedEvent(bunchId))
                     if (oldVisibility != input.visibility) {
                         if (oldVisibility == Visibility.PRIVATE && input.visibility == Visibility.PUBLIC) {
                             approvePending(context.bunch, memberId, now)
@@ -267,6 +271,7 @@ class BunchProfileService(
             .associateBy { it.id }
         pending.forEach { follow ->
             follow.approve(actorMemberId, now)
+            events.publishEvent(BunchHomeChangedEvent(follow.followerBunchId))
             notificationWriter.followApproved(
                 follower = followerBunches[follow.followerBunchId] ?: fail(ErrorCode.INTERNAL_ERROR),
                 target = bunch,

@@ -1,6 +1,10 @@
 package com.bunch.bundle
 
 import com.bunch.bunch.BunchIntegrationSupport
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
+import com.bunch.bundle.domain.BundleRepository
+import com.bunch.notification.application.NotificationService
+import com.bunch.notification.application.NotificationWriter
 import com.bunch.bunch.api.dto.BunchMembershipExitRequest
 import com.bunch.bunch.application.BunchMembershipExitService
 import com.bunch.photo.application.PhotoChangedEvent
@@ -74,6 +78,15 @@ import java.util.concurrent.TimeUnit
 class BundleStompIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var exits: BunchMembershipExitService
+
+    @Autowired
+    private lateinit var notifications: NotificationService
+
+    @Autowired
+    private lateinit var notificationWriter: NotificationWriter
+
+    @Autowired
+    private lateinit var bundleRows: BundleRepository
 
     @LocalServerPort
     private var port: Int = 0
@@ -1097,6 +1110,68 @@ class BundleStompIntegrationTest : BunchIntegrationSupport() {
         assertThat(owner.signal(id)).isEqualTo("home:MEMBER_LEFT")
         photoSignal(id)
         client.assertNoEvent("MEMBER_LEFT", "PHOTO_CHANGED")
+    }
+
+    @Test
+    fun `home refresh coalesces committed draft and profile changes without sending activity`() {
+        val fixture = fixture()
+        val id = fixture.bunchId
+        val guest = connect(fixture.guest)
+        guest.subscribe("/topic/bunches/$id", "home")
+        subscribe(guest, fixture)
+        guest.assertNoEvent("BUNCH_HOME_CHANGED")
+        val transaction = TransactionTemplate(transactionManager)
+        transaction.executeWithoutResult {
+            events.publishEvent(BunchHomeChangedEvent(id))
+            it.setRollbackOnly()
+        }
+        guest.assertNoEvent("BUNCH_HOME_CHANGED")
+        putTitle(fixture, "새 제목", UUID.randomUUID().toString())
+        assertThat(guest.signal(id)).isEqualTo("home:BUNCH_HOME_CHANGED")
+        transaction.executeWithoutResult {
+            events.publishEvent(BunchHomeChangedEvent(id))
+            events.publishEvent(BunchHomeChangedEvent(id))
+            events.publishEvent(PhotoChangedEvent(id, null, true))
+            guest.assertNoEvent("BUNCH_HOME_CHANGED", "PHOTO_CHANGED")
+        }
+        assertThat(List(2) { guest.signal(id) })
+            .containsExactlyInAnyOrder("home:BUNCH_HOME_CHANGED", "home:PHOTO_CHANGED")
+        guest.assertNoEvent("BUNCH_HOME_CHANGED", "PHOTO_CHANGED")
+    }
+
+    @Test
+    fun `merged activity and unread changes reach only the recipient after commit`() {
+        val fixture = fixture()
+        val id = fixture.bunchId
+        val guestId = fixture.guest.memberId
+        val guest = connect(fixture.guest)
+        val owner = connect(fixture.owner)
+        listOf(guest, owner).forEach {
+            it.subscribe("/user/queue/notifications", "bell")
+            it.subscribe("/topic/bunches/$id", "home")
+            subscribe(it, fixture)
+        }
+        val transaction = TransactionTemplate(transactionManager)
+        val bundle = bundleRows.findById(fixture.bundleId).orElseThrow()
+        fun activity() = notificationWriter.draftActivity(fixture.owner.memberId, bundle, UUID.randomUUID().toString(), 1)
+        transaction.executeWithoutResult { activity() }
+        assertThat(guest.signal(id)).isEqualTo("bell:NOTIFICATION_CREATED")
+        transaction.executeWithoutResult {
+            notifications.readAll(guestId, id)
+            it.setRollbackOnly()
+        }
+        guest.assertNoEvent("NOTIFICATION_CHANGED")
+        notifications.readAll(guestId, id)
+        assertThat(guest.signal(id)).isEqualTo("bell:NOTIFICATION_CHANGED")
+        notifications.readAll(guestId, id)
+        guest.assertNoEvent("NOTIFICATION_CHANGED")
+        transaction.executeWithoutResult { activity() }
+        assertThat(guest.signal(id)).isEqualTo("bell:NOTIFICATION_CHANGED")
+        val inbox = notifications.list(guestId, id, 0, 50)
+        assertThat(inbox.unreadCount).isEqualTo(1L)
+        notifications.read(guestId, id, inbox.items.first { it.readAt == null }.id)
+        assertThat(guest.signal(id)).isEqualTo("bell:NOTIFICATION_CHANGED")
+        owner.assertNoEvent("NOTIFICATION_CREATED", "NOTIFICATION_CHANGED")
     }
 
     @Test

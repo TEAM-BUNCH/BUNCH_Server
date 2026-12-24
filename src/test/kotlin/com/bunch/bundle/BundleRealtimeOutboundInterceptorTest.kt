@@ -155,6 +155,8 @@ class BundleRealtimeOutboundInterceptorTest {
         listOf(
             """{"type":"PHOTO_CHANGED","bunchId":43}""",
             """{"type":"NOTIFICATION_CREATED","bunchId":42}""",
+            """{"type":"NOTIFICATION_CHANGED","bunchId":42}""",
+            """{"type":"BUNCH_HOME_CHANGED","bunchId":43}""",
             """{"type":"MEMBER_JOINED","bunchId":42,"memberId":201}"""
         ).forEach { payload ->
             assertThat(interceptor.preSend(brokerMessage(destination, payload), channel)).isNull()

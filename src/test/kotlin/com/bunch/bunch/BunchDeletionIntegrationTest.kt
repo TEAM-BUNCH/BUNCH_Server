@@ -1,5 +1,6 @@
 package com.bunch.bunch
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.bunch.domain.BunchActionOperation
 import com.bunch.bunch.domain.BunchActionRequest
 import com.bunch.bunch.domain.BunchActionRequestRepository
@@ -60,12 +61,18 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.dao.DataAccessException
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import java.time.Instant
 import java.util.UUID
 
 @SpringBootTest
 @ActiveProfiles("test")
+@RecordApplicationEvents
 class BunchDeletionIntegrationTest : BunchIntegrationSupport() {
+    @Autowired
+    private lateinit var events: ApplicationEvents
+
     @Autowired
     private lateinit var deletions: BunchDeletionService
 
@@ -264,6 +271,15 @@ class BunchDeletionIntegrationTest : BunchIntegrationSupport() {
                 approvedAt = now
             )
         )
+        follows.saveAndFlush(
+            BunchFollow(
+                followerBunchId = fallbackBunch.id,
+                followedBunchId = bunch.id,
+                status = BunchFollowStatus.PENDING,
+                createdByMemberId = owner,
+                createdAt = now
+            )
+        )
         blocks.saveAndFlush(
             BunchBlock(
                 blockerBunchId = otherBunch.id,
@@ -344,6 +360,7 @@ class BunchDeletionIntegrationTest : BunchIntegrationSupport() {
                 )
             )
         ).isTrue()
+        events.clear()
         val result = deletions.delete(
             owner,
             bunch.id,
@@ -351,6 +368,8 @@ class BunchDeletionIntegrationTest : BunchIntegrationSupport() {
             BunchDeletionRequest(ownerMembership.id, bunchEntity.membershipVersion, "  삭제하기  ")
         )
 
+        assertThat(events.stream(BunchHomeChangedEvent::class.java).map { it.bunchId }.toList())
+            .containsExactly(otherBunch.id)
         assertThat(result.bunchId).isEqualTo(bunch.id)
         assertThat(result.departedMembershipId).isEqualTo(ownerMembership.id)
         assertThat(result.outcome).isEqualTo("DELETED")

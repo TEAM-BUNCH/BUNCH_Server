@@ -8,6 +8,11 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 
 interface BunchFollowRepository : JpaRepository<BunchFollow, Long> {
+    @Query("""select distinct case when f.followerBunchId = :bunchId then f.followedBunchId else f.followerBunchId end
+        from BunchFollow f where f.status = com.bunch.social.domain.BunchFollowStatus.APPROVED
+        and (f.followerBunchId = :bunchId or f.followedBunchId = :bunchId)""")
+    fun findApprovedPeerIds(bunchId: Long): List<Long>
+
     @Modifying
     @Query("""delete from BunchFollow f where
         (f.followerBunchId = :firstId and f.followedBunchId = :secondId) or

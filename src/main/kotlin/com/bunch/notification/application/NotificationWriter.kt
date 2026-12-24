@@ -179,6 +179,7 @@ class NotificationWriter(
                 current.body = activity.body()
                 current.readAt = null
                 pushJobs.refreshMergedActivity(current)
+                events.publishEvent(NotificationChangedEvent(bunchId, current.recipientMemberId))
             }
         }
     }

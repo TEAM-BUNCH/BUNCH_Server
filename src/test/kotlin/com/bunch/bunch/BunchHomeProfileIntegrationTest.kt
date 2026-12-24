@@ -1,5 +1,6 @@
 package com.bunch.bunch
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.bunch.domain.BunchAccessNoticeRepository
 import com.bunch.social.domain.BunchFollowRepository
 import com.bunch.social.domain.BunchFollowStatus
@@ -38,6 +39,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import java.sql.Timestamp
@@ -52,7 +55,13 @@ import java.util.UUID
     ]
 )
 @ActiveProfiles("test")
+@RecordApplicationEvents
 class BunchHomeProfileIntegrationTest : BunchIntegrationSupport() {
+    @Autowired
+    private lateinit var events: ApplicationEvents
+
+    private fun changedHomes() = events.stream(BunchHomeChangedEvent::class.java).map { it.bunchId }.toList()
+
     @Autowired
     private lateinit var profiles: BunchProfileService
 
@@ -153,6 +162,7 @@ class BunchHomeProfileIntegrationTest : BunchIntegrationSupport() {
             null
         )
         assertThat(noop.profileVersion).isEqualTo(1)
+        assertThat(changedHomes()).containsExactly(bunch.id)
         assertThat(notifications.findAll()).noneMatch { it.type == NotificationType.BUNCH_VISIBILITY_CHANGED }
     }
 
@@ -402,6 +412,7 @@ class BunchHomeProfileIntegrationTest : BunchIntegrationSupport() {
         )
 
         assertThat(publicResult.profileVersion).isEqualTo(1)
+        assertThat(changedHomes()).containsExactlyInAnyOrder(target.id, follower.id)
         assertThat(follows.findById(followId).orElseThrow().status).isEqualTo(BunchFollowStatus.APPROVED)
         val publicVisibilityNotification =
             recipientNotifications(targetMember, target.id, NotificationType.BUNCH_VISIBILITY_CHANGED).single()

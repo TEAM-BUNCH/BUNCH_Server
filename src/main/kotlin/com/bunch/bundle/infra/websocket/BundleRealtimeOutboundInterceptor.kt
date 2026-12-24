@@ -51,7 +51,7 @@ class BundleRealtimeOutboundInterceptor(
             destination == notificationDestination &&
                 registry.hasSubscription(connectionId, BundleRealtimeDestinations.NOTIFICATION_QUEUE) ->
                 message.takeIf {
-                    payload["type"]?.asText() == "NOTIFICATION_CREATED" &&
+                    payload["type"]?.asText() in NOTIFICATION_TYPES &&
                         readableChange(identity.memberId, payload.longField("bunchId") ?: return null, payload)
                 }
 
@@ -74,7 +74,10 @@ class BundleRealtimeOutboundInterceptor(
     }.getOrDefault(false)
 
     private companion object {
-        val BUNCH_TYPES = setOf("BUNDLE_PUBLISHED", "MEMBER_JOINED", "MEMBER_LEFT", "PHOTO_CHANGED")
+        val NOTIFICATION_TYPES = setOf("NOTIFICATION_CREATED", "NOTIFICATION_CHANGED")
+        val BUNCH_TYPES = setOf(
+            "BUNDLE_PUBLISHED", "MEMBER_JOINED", "MEMBER_LEFT", "PHOTO_CHANGED", "BUNCH_HOME_CHANGED"
+        )
     }
 
     private fun topicDelivery(

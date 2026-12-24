@@ -1,7 +1,9 @@
 package com.bunch.bundle.infra.websocket
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.bunch.api.dto.MemberJoinedEvent
 import com.bunch.bunch.api.dto.MemberLeftEvent
+import com.bunch.notification.application.NotificationChangedEvent
 import com.bunch.notification.application.NotificationCreatedEvent
 import com.bunch.photo.application.PhotoChangedEvent
 import com.bunch.photo.application.UndatedPhotoChangedEvent
@@ -32,6 +34,26 @@ class BundleRealtimeEventListener(
         if (event.type == BundleEventType.PUBLISHED) signal(event.bunchId, "BUNDLE_PUBLISHED")
     }
 
+    @EventListener
+    fun bundleListChanged(event: BundleChangedEvent) {
+        when (event.type) {
+            BundleEventType.CREATED,
+            BundleEventType.TITLE,
+            BundleEventType.VISIBILITY,
+            BundleEventType.DATE,
+            BundleEventType.LOCATION,
+            BundleEventType.COMMENT,
+            BundleEventType.PARTICIPANTS,
+            BundleEventType.PHOTOS,
+            BundleEventType.EDITED,
+            BundleEventType.DELETED -> scheduleSignal(event.bunchId, "BUNCH_HOME_CHANGED")
+            else -> Unit
+        }
+    }
+
+    @EventListener
+    fun homeChanged(event: BunchHomeChangedEvent) = scheduleSignal(event.bunchId, "BUNCH_HOME_CHANGED")
+
     @TransactionalEventListener
     fun joined(event: MemberJoinedEvent) = signal(event.bunchId, "MEMBER_JOINED")
 
@@ -42,29 +64,34 @@ class BundleRealtimeEventListener(
     }
 
     @EventListener
-    fun photoChanged(event: PhotoChangedEvent) = schedulePhotoSignal(event.bunchId)
+    fun photoChanged(event: PhotoChangedEvent) = scheduleSignal(event.bunchId, "PHOTO_CHANGED")
 
     @EventListener
-    fun undatedPhotoChanged(event: UndatedPhotoChangedEvent) = schedulePhotoSignal(event.bunchId)
+    fun undatedPhotoChanged(event: UndatedPhotoChangedEvent) = scheduleSignal(event.bunchId, "PHOTO_CHANGED")
 
-    // Only the photo box signal is per bunch. Recommendations still need every affected date.
-    private fun schedulePhotoSignal(bunchId: Long) {
+    // Collapse repeated refreshes, keeping independent home and photo signals in the same transaction.
+    private fun scheduleSignal(bunchId: Long, type: String) {
         if (!TransactionSynchronizationManager.isSynchronizationActive() ||
             !TransactionSynchronizationManager.isActualTransactionActive()
         ) return
         val pending = TransactionSynchronizationManager.getSynchronizations()
-        if (pending.none { it is PhotoSignal && it.bunchId == bunchId }) {
-            TransactionSynchronizationManager.registerSynchronization(PhotoSignal(bunchId))
+        if (pending.none { it is PendingSignal && it.bunchId == bunchId && it.type == type }) {
+            TransactionSynchronizationManager.registerSynchronization(PendingSignal(bunchId, type))
         }
     }
 
-    private inner class PhotoSignal(val bunchId: Long) : TransactionSynchronization {
-        override fun afterCommit() = signal(bunchId, "PHOTO_CHANGED")
+    private inner class PendingSignal(val bunchId: Long, val type: String) : TransactionSynchronization {
+        override fun afterCommit() = signal(bunchId, type)
     }
 
     @TransactionalEventListener
     fun notificationCreated(event: NotificationCreatedEvent) {
         signal(event.bunchId, "NOTIFICATION_CREATED", event.recipientMemberId)
+    }
+
+    @TransactionalEventListener
+    fun notificationChanged(event: NotificationChangedEvent) {
+        signal(event.bunchId, "NOTIFICATION_CHANGED", event.recipientMemberId)
     }
 
     private fun signal(bunchId: Long, type: String, recipient: Long? = null) {
