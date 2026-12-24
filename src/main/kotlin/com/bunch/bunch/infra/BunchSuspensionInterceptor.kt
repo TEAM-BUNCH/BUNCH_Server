@@ -127,6 +127,8 @@ class BunchSuspensionInterceptor(
             "PUT /api/v1/bundles/{}/locations/{}/pin",
             "DELETE /api/v1/pinned-places/{}",
             "PUT /api/v1/feed/advertisements/{}/pin",
+            "PUT /api/v1/feed/advertisements/{}/like",
+            "DELETE /api/v1/feed/advertisements/{}/like",
             "PUT /api/v1/feed/advertisements/{}/hide"
         )
     }

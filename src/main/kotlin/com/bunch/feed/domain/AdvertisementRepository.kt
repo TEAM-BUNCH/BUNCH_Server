@@ -46,6 +46,29 @@ interface AdvertisementRepository : JpaRepository<Advertisement, Long> {
     """, nativeQuery = true)
     fun hide(memberId: Long, advertisementId: Long, bunchId: Long?): Int
 
+    @Modifying
+    @Query(value = """
+        INSERT INTO feed_advertisement_likes (bunch_id, advertisement_id)
+        VALUES (:bunchId, :advertisementId) ON CONFLICT DO NOTHING
+    """, nativeQuery = true)
+    fun like(bunchId: Long, advertisementId: Long): Int
+
+    @Modifying
+    @Query(value = """
+        DELETE FROM feed_advertisement_likes WHERE bunch_id = :bunchId AND advertisement_id = :advertisementId
+    """, nativeQuery = true)
+    fun unlike(bunchId: Long, advertisementId: Long): Int
+
+    // Every bunch sees the same number, so nothing is left out by block or suspension (feed 6.1.5).
+    @Query(value = """
+        SELECT advertisement_id AS "advertisementId", count(*) AS "likeCount",
+            COALESCE(bool_or(bunch_id = CAST(:currentBunchId AS BIGINT)), FALSE) AS "likedByCurrentBunch"
+        FROM feed_advertisement_likes
+        WHERE advertisement_id IN (:advertisementIds)
+        GROUP BY advertisement_id
+    """, nativeQuery = true)
+    fun countLikes(currentBunchId: Long?, advertisementIds: Collection<Long>): List<AdvertisementLikeCount>
+
     @Query(value = """
         SELECT place_provider AS "provider", place_external_id AS "externalId"
         FROM feed_advertisement_views WHERE member_id = :memberId AND in_cycle
