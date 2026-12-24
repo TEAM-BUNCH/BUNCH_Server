@@ -29,6 +29,7 @@ import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.push.application.PushJobWriter
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -41,9 +42,9 @@ class BunchMembershipManagementService(
     private val imageUrls: ImageUrls,
     private val bunches: BunchRepository,
     private val memberships: BunchMembershipRepository,
+    private val suspensions: MemberSuspensionGuard,
     private val actions: BunchActionSupport,
     private val members: MemberRepository,
-    private val suspensions: MemberSuspensionGuard,
     private val notifications: NotificationRepository,
     private val pushJobs: PushJobWriter,
     private val events: ApplicationEventPublisher,
@@ -60,7 +61,13 @@ class BunchMembershipManagementService(
         val current = memberships.findByMemberIdAndBunchIdAndStatus(userId, bunchId)
             ?: fail(ErrorCode.FORBIDDEN)
         // Ownership may have changed since the filter checked it. Use this read snapshot.
-        if (current.role != MembershipRole.OWNER) suspensions.requireNotSuspended(userId)
+        if (current.role != MembershipRole.OWNER) {
+            try {
+                suspensions.requireNotSuspended(userId)
+            } catch (_: DataAccessException) {
+                fail(ErrorCode.AUTH_SESSION_UNAVAILABLE)
+            }
+        }
         val activeMembers = memberships.findActiveMembers(bunchId)
 
         return MembershipsResponse(

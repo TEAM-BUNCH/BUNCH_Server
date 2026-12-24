@@ -381,6 +381,26 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `membership list returns AUTH_018 when the non-owner suspension recheck fails`() {
+        val owner = member()
+        val guest = member()
+        val bunch = create(owner)
+        join(guest, issue(owner, bunch.id))
+        val pair = signIn(guest)
+        Mockito.doThrow(DataAccessResourceFailureException("private db details"))
+            .`when`(suspensionGuard).requireNotSuspended(guest)
+
+        try {
+            ask(pair, get("/api/v1/bunches/${bunch.id}/memberships"))
+                .andExpect(status().isServiceUnavailable)
+                .andExpect(jsonPath("$.error.code").value("AUTH_018"))
+                .andExpect(jsonPath("$.error.detail").isEmpty)
+        } finally {
+            Mockito.reset(suspensionGuard)
+        }
+    }
+
+    @Test
     fun `suspension endpoint returns AUTH_018 without leaking details when lookup fails`() {
         val target = member()
         val pair = signIn(target)
