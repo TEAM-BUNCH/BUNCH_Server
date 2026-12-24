@@ -1,6 +1,9 @@
 package com.bunch.bundle
 
 import com.bunch.bunch.BunchIntegrationSupport
+import com.bunch.bunch.api.dto.BunchMembershipExitRequest
+import com.bunch.bunch.application.BunchMembershipExitService
+import com.bunch.photo.application.PhotoChangedEvent
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.BundleEventType
@@ -68,6 +71,9 @@ import java.util.concurrent.TimeUnit
 )
 @ActiveProfiles("test")
 class BundleStompIntegrationTest : BunchIntegrationSupport() {
+    @Autowired
+    private lateinit var exits: BunchMembershipExitService
+
     @LocalServerPort
     private var port: Int = 0
 
@@ -929,8 +935,12 @@ class BundleStompIntegrationTest : BunchIntegrationSupport() {
         owner.send(command(fixture, "presence"), mapOf("action" to "BEGIN", "target" to "DATE"))
         assertThat(editingTargets(owner.presenceAck().path("data")))
             .contains(fixture.owner.memberId to "DATE")
+        val home = connect(fixture.owner)
+        home.subscribe("/topic/bunches/${fixture.bunchId}", "home")
+        subscribe(home, fixture)
         bundles.publish(actor(fixture.owner), fixture.bunchId, fixture.bundleId, UUID.randomUUID(),
             PublishBundleRequest(visibility = Visibility.PRIVATE))
+        assertThat(home.signal(fixture.bunchId)).isEqualTo("home:BUNDLE_PUBLISHED")
         assertThat(getPresence(fixture, fixture.owner).path("members")).isEmpty()
         assertThat(getPresence(fixture, fixture.owner).path("typing")).isEmpty()
         assertThat(getPresence(fixture, fixture.owner).path("editing")).isEmpty()
@@ -1037,6 +1047,112 @@ class BundleStompIntegrationTest : BunchIntegrationSupport() {
         }.path("data")
         assertThat(editingTargets(expired)).containsExactly(fixture.owner.memberId to "PHOTOS")
         assertThat(getPresence(fixture, fixture.owner).path("typing")).isEmpty()
+    }
+
+    @Test
+    fun `join and personal notifications wait for commit and leaving revokes the bunch topic`() {
+        val fixture = fixture()
+        val id = fixture.bunchId
+        val owner = connect(fixture.owner)
+        val newcomer = credential(member())
+        val client = connect(newcomer)
+        val topic = "/topic/bunches/$id"
+        owner.subscribe(topic, "home")
+        owner.subscribe("/user/queue/notifications", "bell")
+        client.subscribe(topic, "foreign")
+        client.subscribe("/user/queue/notifications", "bell")
+        subscribe(owner, fixture)
+        val invitation = issue(fixture.owner.memberId, id)
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            join(newcomer.memberId, invitation)
+            it.setRollbackOnly()
+        }
+        owner.assertNoEvent("MEMBER_JOINED", "NOTIFICATION_CREATED")
+        join(newcomer.memberId, invitation)
+        val signals = List(2) { owner.signal(id) }
+        assertThat(signals).containsExactlyInAnyOrder("home:MEMBER_JOINED", "bell:NOTIFICATION_CREATED")
+        client.assertNoEvent("MEMBER_JOINED", "NOTIFICATION_CREATED")
+
+        client.subscribe(topic, "home")
+        subscribe(client, fixture)
+        val photoId = getSnapshot(fixture, fixture.owner).path("photos")[0].path("photoId").asLong()
+        val response = http.send(
+            HttpRequest.newBuilder(URI("http://localhost:$port/api/v1/bunches/$id/photos/date"))
+                .header("Authorization", "Bearer ${fixture.owner.access}")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("""{"photoIds":[$photoId],"capturedDate":"2024-05-01"}"""))
+                .build(),
+            HttpResponse.BodyHandlers.ofString()
+        )
+        assertThat(response.statusCode()).isEqualTo(200)
+        assertThat(client.signal(id)).isEqualTo("home:PHOTO_CHANGED")
+        assertThat(owner.signal(id)).isEqualTo("home:PHOTO_CHANGED")
+        val membership = jdbc.queryForObject(
+            "SELECT id FROM bunch_memberships WHERE member_id = ? AND bunch_id = ?",
+            Long::class.java, newcomer.memberId, id
+        )!!
+        val version = bunchRows.findById(id).orElseThrow().membershipVersion
+        exits.leave(newcomer.memberId, id, UUID.randomUUID(), BunchMembershipExitRequest(membership, version))
+        assertThat(owner.signal(id)).isEqualTo("home:MEMBER_LEFT")
+        photoSignal(id)
+        client.assertNoEvent("MEMBER_LEFT", "PHOTO_CHANGED")
+    }
+
+    @Test
+    fun `bunch changes respect rollback suspension and unsubscribe`() {
+        val fixture = fixture()
+        val id = fixture.bunchId
+        val owner = connect(fixture.owner)
+        owner.subscribe("/topic/bunches/$id", "home")
+        subscribe(owner, fixture)
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            events.publishEvent(PhotoChangedEvent(id, null, true))
+            owner.assertNoEvent("PHOTO_CHANGED")
+            it.setRollbackOnly()
+        }
+        owner.assertNoEvent("PHOTO_CHANGED")
+        jdbc.update(
+            "INSERT INTO bunch_suspensions (bunch_id, period, started_at, ends_at) VALUES (?, 'PERMANENT', now(), NULL)",
+            id
+        )
+        try {
+            photoSignal(id)
+            owner.assertNoEvent("PHOTO_CHANGED")
+        } finally {
+            jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id = ?", id)
+        }
+        photoSignal(id)
+        assertThat(owner.signal(id)).isEqualTo("home:PHOTO_CHANGED")
+        jdbc.update(
+            "INSERT INTO member_suspensions (member_id, period, started_at, ends_at) VALUES (?, 'PERMANENT', now(), NULL)",
+            fixture.owner.memberId
+        )
+        try {
+            photoSignal(id)
+            owner.assertNoEvent("PHOTO_CHANGED")
+            assertConnectRejected(fixture.owner.access, "suspended member")
+        } finally {
+            jdbc.update("DELETE FROM member_suspensions WHERE member_id = ?", fixture.owner.memberId)
+        }
+        owner.sendRaw("UNSUBSCRIBE\nid:home\n\n\u0000")
+        owner.send(command(fixture, "activity"), mapOf("type" to "VIEW"))
+        owner.json { it.path("type").asText() == "ACTIVITY" }
+        photoSignal(id)
+        owner.assertNoEvent("PHOTO_CHANGED")
+    }
+
+    private fun photoSignal(id: Long) {
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            events.publishEvent(PhotoChangedEvent(id, null, true))
+        }
+    }
+
+    private fun WireClient.signal(id: Long): String {
+        val frame = frame { it.command == "MESSAGE" && it.headers["subscription"] in setOf("home", "bell") }
+        val body = mapper.readTree(frame.body)
+        assertThat(body.fieldNames().asSequence().toSet()).containsExactlyInAnyOrder("type", "bunchId")
+        assertThat(body.path("bunchId").asLong()).isEqualTo(id)
+        return "${frame.headers["subscription"]}:${body.path("type").asText()}"
     }
 
     private fun editingTargets(data: JsonNode): List<Pair<Long, String>> {
@@ -1252,12 +1368,12 @@ class BundleStompIntegrationTest : BunchIntegrationSupport() {
             }
             throw AssertionError("Expected STOMP frame was not delivered within five seconds")
         }
-        fun assertNoEvent(type: String) {
+        fun assertNoEvent(vararg types: String) {
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500)
             while (System.nanoTime() < deadline) {
                 val frame = frames.poll(50, TimeUnit.MILLISECONDS) ?: continue
                 val actual = runCatching { mapper.readTree(frame.body).path("type").asText() }.getOrDefault("")
-                assertThat(actual).isNotEqualTo(type)
+                assertThat(actual).isNotIn(*types)
             }
         }
         fun clear() { frames.clear() }

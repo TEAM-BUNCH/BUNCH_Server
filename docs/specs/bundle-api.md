@@ -747,7 +747,7 @@ endpoint는 `/ws`이며 `CONNECT` native header의 Bearer WS JWT로 인증한다
 | `/topic/bunches/{bunchId}/bundles/{bundleId}` | 현재 번치 멤버의 내용 변경·presence·활동 |
 | `/user/queue/bundle-activity` | 요청 연결의 활동·presence 응답·COMMAND_REJECTED |
 
-private 응답은 같은 회원의 다른 연결로도 전달하지 않는다. 공개 presence에는
+번들 활동 private 응답은 같은 회원의 다른 연결로도 전달하지 않는다. 공개 presence에는
 인증 세션·connectionId를 포함하지 않는다.
 `DELETED`는 번들이 삭제된 뒤에도 해당 번치의 현재 멤버에게 전달한다.
 
@@ -763,6 +763,28 @@ presence BEGIN/TYPE와 `COMMENT` 활동은 초안 참여자만 사용할 수 있
 모든 명령에서 현재 소속·참여 상태를 재검사한다. presence·활동·VIEW는
 `lastActivityAt`과 `updatedAt`을 바꾸지 않는다. presence 입력·만료·정리는
 [비독점 presence 계약](bundle-realtime-107.md)을 따른다.
+
+### 번치 변경 신호 (#340)
+
+기존 CONNECT 인증을 쓰는 선택적 구독이다. 아래 두 경로만 번들 envelope 대신
+`{"type":"BUNDLE_PUBLISHED","bunchId":7}` 형태의 두 필드를 보낸다. SEND 명령은 없다.
+
+| SUBSCRIBE | type | 다시 읽을 대상 |
+| --- | --- | --- |
+| `/topic/bunches/{bunchId}` | `BUNDLE_PUBLISHED` | 번들 발행 후 홈 |
+| 같은 번치 topic | `MEMBER_JOINED`, `MEMBER_LEFT` | 실제 가입·나가기·내보내기·계정 탈퇴 후 멤버 목록 및 홈 |
+| 같은 번치 topic | `PHOTO_CHANGED` | 사진 업로드 저장·업로더 변경·삭제·날짜 변경 후 사진함 |
+| `/user/queue/notifications` | `NOTIFICATION_CREATED` | 본인 인앱 알림 생성 시 해당 번치 미확인 상태. 푸시 전용·읽음은 제외 |
+
+번치 topic은 가입 완료한 활성 멤버만 구독한다. 사용자 큐는 인증된 본인의 연결만 사용한다.
+전달 시 세션·회원 및 번치 이용 제한·해당 번치 활성 소속을 다시 확인한다.
+권한 없는 프레임은 응답 없이 버린다. 소속 종료 후 재가입하면 번치 topic을 다시 구독한다.
+commit 후에만 전달하며 rollback 시 보내지 않는다. 기존 단일 서버 브로커에서 유실·중복이 가능하다.
+같은 작업의 여러 신호는 합쳐서 조회할 수 있다. 최초 구독과 재구독 직후 REST로 동기화하고
+연결이 끊겼을 때만 60초 이상 간격으로 폴링한다. 기존 번들 구독·복구 규칙은 그대로 유지한다.
+
+검증 기준은 실제 STOMP의 채널·수신자 분리, 권한 상실·구독 취소·롤백 시 미전달과 기존 번들 회귀다.
+웹 연동 때 같은 시간 동안 기존 30초 폴링 대비 요청 수와 재연결 복구를 비교한다.
 
 ### 기본 연결·구독·REST 저장 흐름
 
@@ -782,7 +804,7 @@ presence BEGIN/TYPE와 `COMMENT` 활동은 초안 참여자만 사용할 수 있
 
 ### 서버 공통 메시지
 
-서버 JSON 메시지는 topic·private queue·STOMP `ERROR` frame 모두 다음 여섯 필드를 사용한다.
+번치 변경 신호를 제외한 번들 JSON 메시지는 topic·private queue·STOMP `ERROR` frame 모두 다음 여섯 필드를 사용한다.
 Kotlin 타입은 `BundleRealtimeMessage<T>`이고 `type`은 `BundleEventType` enum의 이름이다.
 프론트는 payload의 필드 존재 여부 대신 최상위 `type`으로 분기한다.
 

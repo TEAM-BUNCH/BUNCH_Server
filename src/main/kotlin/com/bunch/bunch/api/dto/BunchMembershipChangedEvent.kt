@@ -7,3 +7,7 @@ package com.bunch.bunch.api.dto
  * derived event only after the source transaction commits.
  */
 data class BunchMembershipChangedEvent(val bunchId: Long)
+
+data class MemberJoinedEvent(val bunchId: Long)
+
+data class MemberLeftEvent(val bunchId: Long, val memberId: Long)

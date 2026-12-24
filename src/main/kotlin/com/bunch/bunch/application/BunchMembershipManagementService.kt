@@ -21,11 +21,10 @@ import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.member.domain.MemberRepository
 import com.bunch.notification.domain.Notification
-import com.bunch.notification.domain.NotificationRepository
+import com.bunch.notification.application.NotificationWriter
 import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
-import com.bunch.push.application.PushJobWriter
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
@@ -41,8 +40,7 @@ class BunchMembershipManagementService(
     private val memberships: BunchMembershipRepository,
     private val actions: BunchActionSupport,
     private val members: MemberRepository,
-    private val notifications: NotificationRepository,
-    private val pushJobs: PushJobWriter,
+    private val notificationWriter: NotificationWriter,
     private val events: ApplicationEventPublisher,
     private val clock: Clock
 ) {
@@ -294,19 +292,17 @@ class BunchMembershipManagementService(
             )
             else -> fail(ErrorCode.INTERNAL_ERROR)
         }
-        val saved = notifications.saveAndFlush(
-            Notification(
-                recipientMemberId = recipient.member.id,
-                bunchId = bunch.id,
-                type = type,
-                dedupeKey = dedupeKey,
-                title = title,
-                body = body,
-                target = NotificationTarget(NotificationTargetKind.ROLE_PERMISSIONS, bunch.id),
-                createdAt = now
-            )
+        val notification = Notification(
+            recipientMemberId = recipient.member.id,
+            bunchId = bunch.id,
+            type = type,
+            dedupeKey = dedupeKey,
+            title = title,
+            body = body,
+            target = NotificationTarget(NotificationTargetKind.ROLE_PERMISSIONS, bunch.id),
+            createdAt = now
         )
-        pushJobs.enqueue(listOf(saved), now)
+        notificationWriter.saveNotifications(listOf(notification))
     }
 
     private fun mutationResult(bunch: Bunch, changedMembershipIds: List<Long>) = MembershipMutationResult(

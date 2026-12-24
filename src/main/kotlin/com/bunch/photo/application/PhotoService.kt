@@ -306,7 +306,7 @@ class PhotoService(
     }
 
     private fun announceChange(bunchId: Long, date: LocalDate?) {
-        if (date != null) events.publishEvent(PhotoChangedEvent(bunchId, date, photoAdded = false))
+        events.publishEvent(PhotoChangedEvent(bunchId, date, photoAdded = false))
     }
 
     // The main administrator and a co-administrator have the same photo rights (5.6.2, 3.3.5, 3.4.1).

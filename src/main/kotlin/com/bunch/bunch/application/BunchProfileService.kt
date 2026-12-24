@@ -27,7 +27,6 @@ import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.notification.application.NotificationWriter
-import com.bunch.push.application.PushJobWriter
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -51,7 +50,6 @@ class BunchProfileService(
     private val follows: BunchFollowRepository,
     private val notifications: NotificationRepository,
     private val notificationWriter: NotificationWriter,
-    private val pushJobs: PushJobWriter,
     private val images: ProfileImageStorage,
     private val imageAssets: ImageAssetService,
     private val profanity: ProfanityFilter,
@@ -308,9 +306,8 @@ class BunchProfileService(
                 )
             }
         if (rows.isEmpty()) return
-        val saved = notifications.saveAll(rows)
+        notificationWriter.saveNotifications(rows)
         notifications.flush()
-        pushJobs.enqueue(saved, now)
     }
 
     private fun responseFrom(result: Map<String, Any?>) = BunchProfileResponse(

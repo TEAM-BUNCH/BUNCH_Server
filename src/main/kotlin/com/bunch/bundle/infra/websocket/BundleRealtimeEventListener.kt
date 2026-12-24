@@ -1,5 +1,9 @@
 package com.bunch.bundle.infra.websocket
 
+import com.bunch.bunch.api.dto.MemberJoinedEvent
+import com.bunch.bunch.api.dto.MemberLeftEvent
+import com.bunch.notification.application.NotificationCreatedEvent
+import com.bunch.photo.application.PhotoChangedEvent
 import com.bunch.bundle.domain.BundleEventType
 import com.bunch.bundle.api.dto.BundleChangedEvent
 import com.bunch.bundle.api.dto.BundleActivityEvent
@@ -12,25 +16,59 @@ import org.springframework.transaction.event.TransactionalEventListener
 
 @Component
 class BundleRealtimeEventListener(
+    private val registry: BundleRealtimeSessionRegistry,
     private val messaging: SimpMessagingTemplate
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun changed(event: BundleChangedEvent) {
-        send(event.bunchId, event.bundleId, event.type) {
+        send(event.bunchId, event.bundleId, event.type.name) {
             messaging.convertAndSend(BundleRealtimeDestinations.topic(event.bunchId, event.bundleId), event.toMessage())
+        }
+        if (event.type == BundleEventType.PUBLISHED) signal(event.bunchId, "BUNDLE_PUBLISHED")
+    }
+
+    @TransactionalEventListener
+    fun joined(event: MemberJoinedEvent) = signal(event.bunchId, "MEMBER_JOINED")
+
+    @TransactionalEventListener
+    fun left(event: MemberLeftEvent) {
+        registry.revokeBunch(event.memberId, event.bunchId)
+        signal(event.bunchId, "MEMBER_LEFT")
+    }
+
+    @TransactionalEventListener
+    fun photoChanged(event: PhotoChangedEvent) = signal(event.bunchId, "PHOTO_CHANGED")
+
+    @TransactionalEventListener
+    fun notificationCreated(event: NotificationCreatedEvent) {
+        signal(event.bunchId, "NOTIFICATION_CREATED", event.recipientMemberId)
+    }
+
+    private fun signal(bunchId: Long, type: String, recipient: Long? = null) {
+        send(bunchId, null, type) {
+            val payload = mapOf("type" to type, "bunchId" to bunchId)
+            if (recipient == null) {
+                messaging.convertAndSend(BundleRealtimeDestinations.bunchTopic(bunchId), payload)
+            } else {
+                messaging.convertAndSendToUser(
+                    recipient.toString(),
+                    BundleRealtimeDestinations.NOTIFICATIONS,
+                    payload
+                )
+            }
         }
     }
 
     @EventListener
     fun activity(event: BundleActivityEvent) {
-        send(event.bunchId, event.bundleId, BundleEventType.ACTIVITY) {
+        send(event.bunchId, event.bundleId, BundleEventType.ACTIVITY.name) {
             messaging.convertAndSend(BundleRealtimeDestinations.topic(event.bunchId, event.bundleId), event.toMessage())
         }
     }
 
-    private fun send(bunchId: Long, bundleId: Long, type: BundleEventType, block: () -> Unit) {
+    private fun send(bunchId: Long, bundleId: Long?, type: String, block: () -> Unit) {
         try {
             block()
         } catch (ex: RuntimeException) {

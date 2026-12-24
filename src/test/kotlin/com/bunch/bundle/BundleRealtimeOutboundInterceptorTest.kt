@@ -2,6 +2,8 @@ package com.bunch.bundle
 
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bunch.application.BunchSuspensionGuard
+import com.bunch.member.application.MemberSuspensionGuard
 import com.bunch.bundle.application.BundleAccessService
 import com.bunch.bundle.infra.websocket.BundleRealtimeDestinations
 import com.bunch.bundle.infra.websocket.BundleRealtimeOutboundInterceptor
@@ -31,7 +33,11 @@ class BundleRealtimeOutboundInterceptorTest {
     private val access = mock(BundleAccessService::class.java)
     private val registry = BundleRealtimeSessionRegistry()
     private val mapper = ObjectMapper()
-    private val interceptor = BundleRealtimeOutboundInterceptor(sessions, access, registry, mapper)
+    private val interceptor = BundleRealtimeOutboundInterceptor(
+        sessions, access, registry, mapper,
+        mock(MemberSuspensionGuard::class.java),
+        mock(BunchSuspensionGuard::class.java)
+    )
     private val channel = mock(MessageChannel::class.java)
 
     @Test
@@ -140,6 +146,22 @@ class BundleRealtimeOutboundInterceptorTest {
         verifyNoInteractions(access)
     }
 
+    @Test
+    fun `bunch topic rejects another bunch private signals and extra data`() {
+        bindConnection()
+        `when`(sessions.isActive(AUTH_SESSION_ID, MEMBER_ID)).thenReturn(true)
+        val destination = BundleRealtimeDestinations.bunchTopic(BUNCH_ID)
+        registry.addSubscription(CONNECTION_ID, BundleRealtimeSubscription("home", destination, BUNCH_ID))
+        listOf(
+            """{"type":"PHOTO_CHANGED","bunchId":43}""",
+            """{"type":"NOTIFICATION_CREATED","bunchId":42}""",
+            """{"type":"MEMBER_JOINED","bunchId":42,"memberId":201}"""
+        ).forEach { payload ->
+            assertThat(interceptor.preSend(brokerMessage(destination, payload), channel)).isNull()
+        }
+        verifyNoInteractions(access)
+    }
+
     private fun bindConnection() {
         assertThat(registry.bind(CONNECTION_ID, BundleActor(MEMBER_ID, AUTH_SESSION_ID))).isTrue()
     }
@@ -185,6 +207,7 @@ class BundleRealtimeOutboundInterceptorTest {
         val accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE)
         accessor.setSessionId(CONNECTION_ID)
         accessor.setDestination(destination)
+        accessor.subscriptionId = "home"
         accessor.setLeaveMutable(true)
         val message = MessageBuilder.createMessage(payload, accessor.messageHeaders)
         assertThat(StompHeaderAccessor.wrap(message).command).isNull()

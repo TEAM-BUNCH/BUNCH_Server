@@ -17,6 +17,7 @@ import com.bunch.notification.domain.NotificationRepository
 import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -30,6 +31,7 @@ class NotificationWriter(
     private val pushJobs: PushJobWriter,
     private val memberships: BunchMembershipRepository,
     private val participants: BundleParticipantRepository,
+    private val events: ApplicationEventPublisher,
     private val clock: Clock
 ) {
     @Transactional(propagation = Propagation.MANDATORY)
@@ -318,9 +320,11 @@ class NotificationWriter(
             })
     }
 
-    private fun saveNotifications(rows: List<Notification>) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun saveNotifications(rows: List<Notification>) {
         val saved = notifications.saveAll(rows)
         pushJobs.enqueue(saved, clock.instant())
+        saved.forEach { events.publishEvent(NotificationCreatedEvent(it.bunchId, it.recipientMemberId)) }
     }
 
     private fun bundleNotification(
