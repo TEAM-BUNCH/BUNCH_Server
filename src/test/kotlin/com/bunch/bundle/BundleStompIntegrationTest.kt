@@ -1100,6 +1100,26 @@ class BundleStompIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `photo changes in one transaction send one refresh per bunch and later commits still notify`() {
+        val fixture = fixture()
+        val id = fixture.bunchId
+        val owner = connect(fixture.owner)
+        owner.subscribe("/topic/bunches/$id", "home")
+        subscribe(owner, fixture)
+
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            events.publishEvent(PhotoChangedEvent(id, null, true))
+            events.publishEvent(UndatedPhotoChangedEvent(id))
+            events.publishEvent(UndatedPhotoChangedEvent(id))
+            owner.assertNoEvent("PHOTO_CHANGED")
+        }
+        assertThat(owner.signal(id)).isEqualTo("home:PHOTO_CHANGED")
+        owner.assertNoEvent("PHOTO_CHANGED")
+        photoSignal(id)
+        assertThat(owner.signal(id)).isEqualTo("home:PHOTO_CHANGED")
+    }
+
+    @Test
     fun `bunch changes respect rollback suspension and unsubscribe`() {
         val fixture = fixture()
         val id = fixture.bunchId

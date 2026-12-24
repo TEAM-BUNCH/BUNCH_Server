@@ -14,6 +14,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 @Component
 class BundleRealtimeEventListener(
@@ -39,11 +41,26 @@ class BundleRealtimeEventListener(
         signal(event.bunchId, "MEMBER_LEFT")
     }
 
-    @TransactionalEventListener
-    fun photoChanged(event: PhotoChangedEvent) = signal(event.bunchId, "PHOTO_CHANGED")
+    @EventListener
+    fun photoChanged(event: PhotoChangedEvent) = schedulePhotoSignal(event.bunchId)
 
-    @TransactionalEventListener
-    fun undatedPhotoChanged(event: UndatedPhotoChangedEvent) = signal(event.bunchId, "PHOTO_CHANGED")
+    @EventListener
+    fun undatedPhotoChanged(event: UndatedPhotoChangedEvent) = schedulePhotoSignal(event.bunchId)
+
+    // Only the photo box signal is per bunch. Recommendations still need every affected date.
+    private fun schedulePhotoSignal(bunchId: Long) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive() ||
+            !TransactionSynchronizationManager.isActualTransactionActive()
+        ) return
+        val pending = TransactionSynchronizationManager.getSynchronizations()
+        if (pending.none { it is PhotoSignal && it.bunchId == bunchId }) {
+            TransactionSynchronizationManager.registerSynchronization(PhotoSignal(bunchId))
+        }
+    }
+
+    private inner class PhotoSignal(val bunchId: Long) : TransactionSynchronization {
+        override fun afterCommit() = signal(bunchId, "PHOTO_CHANGED")
+    }
 
     @TransactionalEventListener
     fun notificationCreated(event: NotificationCreatedEvent) {
