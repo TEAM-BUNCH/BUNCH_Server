@@ -1,12 +1,14 @@
 package com.bunch.feed.application
 
 import com.bunch.social.application.FeedAccessService
+import com.bunch.social.application.FeedViewer
 import com.bunch.global.image.ImageUrls
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.application.BundleAttributionService
 import com.bunch.bundle.application.BundleLocationService
 import com.bunch.feed.domain.FeedQueryRepository
 import com.bunch.feed.domain.FeedSegment
+import com.bunch.feed.api.dto.AdvertisementBatchResponse
 import com.bunch.feed.api.dto.FeedAdvertisementItem
 import com.bunch.feed.api.dto.FeedBunchInfo
 import com.bunch.feed.api.dto.FeedBundleCard
@@ -21,10 +23,12 @@ import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialLikeService
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
-import org.springframework.transaction.annotation.Isolation
-import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 
@@ -39,10 +43,47 @@ class FeedService(
     private val likes: SocialLikeService,
     private val comments: SocialCommentService,
     private val advertisements: AdvertisementService,
-    private val clock: Clock
+    private val clock: Clock,
+    @Value("\${bunch.feed.advertisement-interval}") private val advertisementInterval: Int,
+    transactionManager: PlatformTransactionManager
 ) {
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    private val reads = TransactionTemplate(transactionManager).apply {
+        isReadOnly = true
+        isolationLevel = TransactionDefinition.ISOLATION_REPEATABLE_READ
+    }
+
+    init {
+        require(advertisementInterval > 0) { "bunch.feed.advertisement-interval must be positive" }
+    }
+
+    /** What the read-only snapshot gave: the bundles of the page, before any advertisement is put between them. */
+    private data class Assembled(
+        val viewer: FeedViewer,
+        val size: Int,
+        val start: FeedCursor,
+        val next: FeedCursor,
+        val selected: List<Pair<Bundle, FeedSegment>>,
+        val cards: Map<Long, FeedBundleCard>,
+        val slots: List<Int>,
+        val followingBoundary: Int?,
+        val hasNext: Boolean
+    )
+
     fun get(userId: Long, size: Int = 20, cursor: String? = null): FeedResponse {
+        val assembled = requireNotNull(reads.execute { assemble(userId, size, cursor) })
+        // Chosen and remembered apart from the read-only snapshot, under the member's lock, so two refreshes
+        // at once neither pick the same place nor overwrite each other's record.
+        val ads = advertisements.selectForFeed(
+            userId = userId,
+            bundleCount = assembled.selected.size,
+            slots = assembled.slots,
+            lastAdId = assembled.start.lastAdId,
+            shownInFeed = assembled.start.shownAdIds.toSet()
+        )
+        return respond(assembled, ads)
+    }
+
+    private fun assemble(userId: Long, size: Int, cursor: String?): Assembled {
         if (size !in 1..50) throw BusinessException(ErrorCode.INVALID_INPUT)
         val viewer = access.viewer(userId)
         val membershipContext = fingerprint(query.membershipContext(userId).map {
@@ -105,8 +146,14 @@ class FeedService(
         }
 
         val cards = cards(userId, selected.map { it.first })
-        val slots = (1..selected.size).filter { (start.bundleCount + it) % 6 == 0L }
-        val ads = advertisements.selectForFeed(userId, selected.size, slots, start.lastAdId)
+        val slots = (1..selected.size)
+            .filter { (start.bundleCount + it) % advertisementInterval == 0L }
+            .take(FeedCursor.MAX_SHOWN_ADS - start.shownAdIds.size)
+        return Assembled(viewer, size, start, next, selected, cards, slots, followingBoundary, hasNext)
+    }
+
+    private fun respond(assembled: Assembled, ads: AdvertisementBatchResponse): FeedResponse {
+        val (viewer, size, start, base, selected, cards, _, followingBoundary, hasNext) = assembled
         val adByPosition = ads.placements.associateBy { it.afterBundle }
         val items = mutableListOf<FeedItem>()
         selected.forEachIndexed { index, (bundle, segment) ->
@@ -115,7 +162,11 @@ class FeedService(
             adByPosition[index + 1]?.let { items += FeedAdvertisementItem(it.advertisement) }
         }
         if (followingBoundary == selected.size) items += FeedFollowingCaughtUpItem()
-        next = next.copy(bundleCount = start.bundleCount + selected.size, lastAdId = ads.lastAdId)
+        val next = base.copy(
+            bundleCount = start.bundleCount + selected.size,
+            lastAdId = ads.lastAdId,
+            shownAdIds = start.shownAdIds + ads.picks.map { it.id }
+        )
         return FeedResponse(
             anchorTime = start.anchorTime,
             currentBunchId = viewer.currentBunchId,

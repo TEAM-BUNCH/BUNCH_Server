@@ -189,15 +189,16 @@ open 응답의 `available`·`target`이 권위 있는 최신 결과이며, unava
 
 ### 이용 정지·해제 푸시 (#295)
 
-어드민 9.3.20 UI 5의 원문 문구를 사용하며, 명세에 없는 `aps.alert.title`, `{종료일}` 형식(`Asia/Seoul` 기준 `YYYY.MM.DD`), `target.kind`는 서버에서 정한 값이다.
+제목과 본문은 기능명세서 5.12.3 23~26번(2026-12-20)의 문구이며, 날짜는 `Asia/Seoul` 기준 `YYYY년 M월 D일`이다. `target.kind`는 서버에서 정한 값이다.
+제목 앞에 「[번치 이름]」을 붙이지 않는다(5.12.3 로직 11).
 모두 detached push(`notificationId: null`)이며 앱 내 알림 목록(`notifications`)에는 저장하지 않는다.
 
 | `type` | 대상 | `aps.alert.title` | `aps.alert.body` | `target` (`data`) |
 | --- | --- | --- | --- | --- |
-| `BUNCH_SUSPENDED` | 번치 활성 멤버 전원 | `번치 이용 정지 안내` | 기간: `{번치명} 번치가 운영 정책 위반으로 {YYYY.MM.DD}까지 이용 정지됐어요.` / 영구: `{번치명} 번치가 운영 정책 위반으로 영구 이용 정지됐어요.` | `{"kind":"BUNCH_SUSPENSION","bunchId":42}` |
-| `BUNCH_SUSPENSION_RELEASED` | 번치 활성 멤버 전원 | `번치 이용 정지 해제 안내` | `{번치명} 번치의 이용 정지가 풀렸어요. 지금부터 다시 이용할 수 있어요.` | `{"kind":"BUNCH_HOME","bunchId":42}` |
-| `MEMBER_SUSPENDED` | 정지된 회원 | `이용 정지 안내` | 기간: `운영 정책 위반으로 {YYYY.MM.DD}까지 BUNCH 이용이 정지됐어요.` / 영구: `운영 정책 위반으로 BUNCH 이용이 영구 정지됐어요.` | `{"kind":"MEMBER_SUSPENSION"}` |
-| `MEMBER_SUSPENSION_RELEASED` | 정지된 회원 | `이용 정지 해제 안내` | `이용 정지가 풀렸어요. 지금부터 다시 BUNCH를 이용할 수 있어요.` | `{"kind":"APP_HOME"}` |
+| `BUNCH_SUSPENDED` | 번치 활성 멤버 전원 | `{번치명} 번치의 이용이 제한됐어요` | 기간: `운영정책 위반으로 {YYYY년 M월 D일}까지 이용할 수 없어요.` / 영구: `운영정책 위반으로 더 이상 이용할 수 없어요.` | `{"kind":"BUNCH_SUSPENSION","bunchId":42}` |
+| `BUNCH_SUSPENSION_RELEASED` | 번치 활성 멤버 전원 | `{번치명} 번치의 이용 제한이 풀렸어요` | `지금부터 다시 이용할 수 있어요.` | `{"kind":"BUNCH_HOME","bunchId":42}` |
+| `MEMBER_SUSPENDED` | 정지된 회원 | `BUNCH 이용이 제한됐어요` | `BUNCH_SUSPENDED`의 본문과 같다 | `{"kind":"MEMBER_SUSPENSION"}` |
+| `MEMBER_SUSPENSION_RELEASED` | 정지된 회원 | `BUNCH 이용 제한이 풀렸어요` | `지금부터 다시 BUNCH를 이용할 수 있어요.` | `{"kind":"APP_HOME"}` |
 
 **`notificationId: null` 푸시 앱 처리 방법:**
 - `notificationId`가 `null`이므로 `/api/v1/bunches/{bunchId}/notifications/{notificationId}/open`을 호출하지 않는다.
@@ -207,11 +208,11 @@ open 응답의 `available`·`target`이 권위 있는 최신 결과이며, unava
 - `MEMBER_SUSPENSION_RELEASED`: 앱 진입 후 정상 이용 흐름으로 진입한다(리프레시 세션 만료 시 재로그인).
 
 ```json
-{"aps":{"alert":{"title":"번치 이용 정지 안내","body":"퇴근런클럽 번치가 운영 정책 위반으로 2026.11.30까지 이용 정지됐어요."},"sound":"default"},"eventId":"a2f7c1e0-1b4c-4a30-8f42-7c9c23f6a001","notificationId":null,"type":"BUNCH_SUSPENDED","target":{"kind":"BUNCH_SUSPENSION","bunchId":42}}
+{"aps":{"alert":{"title":"퇴근런클럽 번치의 이용이 제한됐어요","body":"운영정책 위반으로 2026년 11월 30일까지 이용할 수 없어요."},"sound":"default"},"eventId":"a2f7c1e0-1b4c-4a30-8f42-7c9c23f6a001","notificationId":null,"type":"BUNCH_SUSPENDED","target":{"kind":"BUNCH_SUSPENSION","bunchId":42}}
 ```
 
 ```json
-{"aps":{"alert":{"title":"이용 정지 안내","body":"운영 정책 위반으로 2026.11.30까지 BUNCH 이용이 정지됐어요."},"sound":"default"},"eventId":"b3e8d2f1-2c5d-4b41-9e53-8d0d34a7b002","notificationId":null,"type":"MEMBER_SUSPENDED","target":{"kind":"MEMBER_SUSPENSION"}}
+{"aps":{"alert":{"title":"BUNCH 이용이 제한됐어요","body":"운영정책 위반으로 2026년 11월 30일까지 이용할 수 없어요."},"sound":"default"},"eventId":"b3e8d2f1-2c5d-4b41-9e53-8d0d34a7b002","notificationId":null,"type":"MEMBER_SUSPENDED","target":{"kind":"MEMBER_SUSPENSION"}}
 ```
 
 ## 환경·검증
