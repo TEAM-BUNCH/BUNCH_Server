@@ -2,9 +2,12 @@ package com.bunch.global.security
 
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.member.application.MemberSuspensionGuard
+import com.bunch.member.domain.MemberSuspensionNotice
+import com.fasterxml.jackson.databind.SerializationFeature
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.SignatureAlgorithm
 import io.jsonwebtoken.security.Keys
+import java.time.Instant
 import java.util.Date
 import java.util.UUID
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
@@ -24,6 +27,8 @@ class JwtAuthenticationFilterTest {
     private val tokens = TokenProvider(Base64.getEncoder().encodeToString(ByteArray(64) { 7 }))
     private val sessions = mock(RefreshTokenRepository::class.java)
     private val objectMapper = jacksonObjectMapper()
+        .findAndRegisterModules()
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
     private val filter =
         JwtAuthenticationFilter(tokens, sessions, objectMapper, mock(MemberSuspensionGuard::class.java))
     private val chain = mock(FilterChain::class.java)
@@ -134,6 +139,136 @@ class JwtAuthenticationFilterTest {
             objectMapper.readTree(response.contentAsString))
         assertNull(SecurityContextHolder.getContext().authentication)
         verify(sessions).isActive(sid, 7)
+        verifyNoInteractions(chain)
+    }
+
+    @Test
+    fun `suspended member may only pass exact logout and withdrawal method-path pairs`() {
+        val end = Instant.parse("2026-12-27T14:59:59Z")
+        val notice = MemberSuspensionNotice("SPAM", end)
+        val guard = mock(MemberSuspensionCheck::class.java)
+        `when`(guard.active(7)).thenReturn(notice)
+        val suspensionFilter = JwtAuthenticationFilter(tokens, sessions, objectMapper, guard)
+        val pair = tokens.generateToken(7, "ROLE_USER")
+        val sid = tokens.getSessionId(pair.accessToken)
+        `when`(sessions.isActive(sid, 7)).thenReturn(true)
+
+        val allowed = listOf(
+            "POST" to "/api/v1/auth/logout",
+            "GET" to "/api/v1/members/me/suspension",
+            "GET" to "/api/v1/members/me/withdrawal/check",
+            "POST" to "/api/v1/members/me/withdrawal"
+        )
+        allowed.forEach { (method, path) ->
+            SecurityContextHolder.clearContext()
+            val req = MockHttpServletRequest(method, path)
+            req.addHeader("Authorization", "Bearer ${pair.accessToken}")
+            val res = MockHttpServletResponse()
+            val localChain = mock(FilterChain::class.java)
+
+            suspensionFilter.doFilter(req, res, localChain)
+
+            assertEquals(200, res.status, "$method $path should pass")
+            assertEquals("7", SecurityContextHolder.getContext().authentication?.principal)
+            verify(localChain).doFilter(req, res)
+        }
+    }
+
+    @Test
+    fun `suspended member is refused on wrong HTTP methods and non-allowed routes with legacy detail`() {
+        val end = Instant.parse("2026-12-27T14:59:59Z")
+        val notice = MemberSuspensionNotice("SPAM", end)
+        val guard = mock(MemberSuspensionCheck::class.java)
+        `when`(guard.active(7)).thenReturn(notice)
+        val suspensionFilter = JwtAuthenticationFilter(tokens, sessions, objectMapper, guard)
+        val pair = tokens.generateToken(7, "ROLE_USER")
+        val sid = tokens.getSessionId(pair.accessToken)
+        `when`(sessions.isActive(sid, 7)).thenReturn(true)
+
+        val refused = listOf(
+            "GET" to "/api/v1/auth/logout",
+            "GET" to "/api/v1/auth/reissue",
+            "POST" to "/api/v1/members/me/suspension",
+            "DELETE" to "/api/v1/members/me/suspension",
+            "POST" to "/api/v1/members/me/withdrawal/check",
+            "GET" to "/api/v1/members/me/withdrawal",
+            "DELETE" to "/api/v1/members/me/withdrawal",
+            "GET" to "/api/v1/members/me/onboarding",
+            "GET" to "/api/v1/members/me",
+            "POST" to "/api/v1/auth/ws-token",
+            "GET" to "/api/v1/auth/apple/login",
+            "POST" to "/api/v1/auth/foo/login",
+            "GET" to "/api/v1/bunches/1/memberships",
+            "POST" to "/api/v1/bunches/1/owner-transfer"
+        )
+        refused.forEach { (method, path) ->
+            SecurityContextHolder.clearContext()
+            val req = MockHttpServletRequest(method, path)
+            req.addHeader("Authorization", "Bearer ${pair.accessToken}")
+            val res = MockHttpServletResponse()
+            val localChain = mock(FilterChain::class.java)
+
+            suspensionFilter.doFilter(req, res, localChain)
+
+            assertEquals(403, res.status, "$method $path should be refused")
+            assertNull(SecurityContextHolder.getContext().authentication)
+            val body = objectMapper.readTree(res.contentAsString)
+            assertEquals("USER_008", body.path("error").path("code").asText())
+            val detail = body.path("error").path("detail")
+            assertEquals(setOf("reason", "endsAt"), detail.fieldNames().asSequence().toSet())
+            assertEquals("SPAM", detail.path("reason").asText())
+            assertEquals(end, Instant.parse(detail.path("endsAt").asText()))
+            verifyNoInteractions(localChain)
+        }
+    }
+
+    @Test
+    fun `revoked session on suspension and withdrawal routes remains unauthenticated without consulting suspension check`() {
+        val guard = mock(MemberSuspensionCheck::class.java)
+        val suspensionFilter = JwtAuthenticationFilter(tokens, sessions, objectMapper, guard)
+        val pair = tokens.generateToken(7, "ROLE_USER")
+        val sid = tokens.getSessionId(pair.accessToken)
+        `when`(sessions.isActive(sid, 7)).thenReturn(false)
+
+        listOf(
+            "GET" to "/api/v1/members/me/suspension",
+            "GET" to "/api/v1/members/me/withdrawal/check",
+            "POST" to "/api/v1/members/me/withdrawal"
+        ).forEach { (method, path) ->
+            SecurityContextHolder.clearContext()
+            val req = MockHttpServletRequest(method, path)
+            req.addHeader("Authorization", "Bearer ${pair.accessToken}")
+            val res = MockHttpServletResponse()
+            val localChain = mock(FilterChain::class.java)
+
+            suspensionFilter.doFilter(req, res, localChain)
+
+            assertNull(SecurityContextHolder.getContext().authentication)
+            verify(localChain).doFilter(req, res)
+        }
+        verify(sessions, times(3)).isActive(sid, 7)
+        verifyNoInteractions(guard)
+    }
+
+    @Test
+    fun `suspension lookup failure returns AUTH_018 and stops filter chain`() {
+        val guard = mock(MemberSuspensionCheck::class.java)
+        val suspensionFilter = JwtAuthenticationFilter(tokens, sessions, objectMapper, guard)
+        val pair = tokens.generateToken(7, "ROLE_USER")
+        val sid = tokens.getSessionId(pair.accessToken)
+        `when`(sessions.isActive(sid, 7)).thenReturn(true)
+        `when`(guard.active(7)).thenThrow(DataAccessResourceFailureException("db details"))
+        val req = MockHttpServletRequest("GET", "/api/v1/members/me/onboarding")
+        req.addHeader("Authorization", "Bearer ${pair.accessToken}")
+
+        suspensionFilter.doFilter(req, response, chain)
+
+        assertEquals(503, response.status)
+        assertEquals(
+            "AUTH_018",
+            objectMapper.readTree(response.contentAsString).path("error").path("code").asText()
+        )
+        assertNull(SecurityContextHolder.getContext().authentication)
         verifyNoInteractions(chain)
     }
 }
