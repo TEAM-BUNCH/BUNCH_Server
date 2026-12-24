@@ -1,10 +1,12 @@
 package com.bunch.bundle.application
 
 import com.bunch.bunch.application.BunchSuspensionGuard
+import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.api.dto.BundleActor
 import com.bunch.bundle.api.dto.BundleSnapshot
 import com.bunch.bundle.api.dto.EditPublishedBundleRequest
 import com.bunch.bundle.api.dto.PublishBundleRequest
+import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleEventType
 import com.bunch.bundle.domain.BundlePhotoRepository
 import com.bunch.bundle.domain.BundleRepository
@@ -18,6 +20,7 @@ import com.bunch.notification.application.NotificationWriter
 import com.bunch.photo.application.PhotoService
 import com.bunch.push.application.PushJobWriter
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.LocalDate
@@ -45,14 +48,18 @@ class BundlePublishService(
     private val mutations: BundleMutationSupport,
     private val clock: Clock
 ) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun validatePublish(actor: BundleActor, bunchId: Long, id: Long, request: PublishBundleRequest) {
+        val bundle = access.read(actor.memberId, bunchId, id)
+        requirePublishPermission(actor.memberId, bundle)
+        val originalIds = validateDraftForPublish(actor.memberId, bundle, request.visibility)
+        photoService.findReadyPhotosForBunch(bunchId, originalIds)
+    }
+
     @Transactional
     fun publish(actor: BundleActor, bunchId: Long, id: Long, key: UUID, request: PublishBundleRequest): BundleSnapshot {
         val bundle = access.lock(actor.memberId, bunchId, id)
-        if (!access.isParticipant(actor.memberId, id) ||
-            (bundle.createdBy != actor.memberId && !access.isAdministrator(actor.memberId, bunchId))
-        ) {
-            mutations.fail(ErrorCode.FORBIDDEN)
-        }
+        requirePublishPermission(actor.memberId, bundle)
         val operation = "PUBLISH:$id"
         val fingerprint = if (request.visibility == null) {
             // Legacy retries must keep the original expectedRevision-only fingerprint.
@@ -69,23 +76,14 @@ class BundlePublishService(
             mutations.remember(actor.memberId, bundle, operation, key, fingerprint)
             return snapshots.snapshot(bundle, actor.memberId)
         }
-        // A suspended bunch does not publish one it made before (admin specification 9.3.12).
-        suspensionGuard.requireNotSuspended(bunchId)
-        access.requireParticipant(actor.memberId, bundle)
-        val dictionary = profanity.current()
-        val profanityState = profanityEvaluator.draftProfanity(bundle, dictionary)
-        profanityEvaluator.rejectProhibitedPublish(profanityState)
+        val originalIds = validateDraftForPublish(actor.memberId, bundle, request.visibility)
+        photoService.lockReadyPhotosForConnection(bunchId, originalIds)
         request.visibility?.let { selected ->
             if (bundle.visibility != selected) {
                 bundle.visibility = selected
                 bundle.visibilityVersion++
             }
         }
-        val blockers = profanityEvaluator.publishBlockers(bundle, profanityState) +
-            if (bundle.visibility == null) listOf("VISIBILITY_REQUIRED") else emptyList()
-        if (blockers.isNotEmpty()) mutations.fail(ErrorCode.BUNDLE_PUBLISH_BLOCKED, mapOf("reasons" to blockers))
-        val originalIds = mutations.photoRows(id).map { it.photoId ?: mutations.fail(ErrorCode.BUNDLE_PUBLISH_BLOCKED) }
-        photoService.lockReadyPhotosForConnection(bunchId, originalIds)
         val beforeCount = bundles.countByBunchIdAndStatus(bunchId, BundleStatus.PUBLISHED)
         val finalProfanity = profanityEvaluator.draftProfanity(bundle, profanity.current())
         profanityEvaluator.rejectProhibitedPublish(finalProfanity)
@@ -103,6 +101,25 @@ class BundlePublishService(
             stagePolicy.stage(beforeCount + 1) > stagePolicy.stage(beforeCount)
         )
         return snapshots.snapshot(bundle, actor.memberId)
+    }
+
+    private fun requirePublishPermission(memberId: Long, bundle: Bundle) {
+        if (!access.isParticipant(memberId, bundle.id) ||
+            (bundle.createdBy != memberId && !access.isAdministrator(memberId, bundle.bunchId))
+        ) {
+            mutations.fail(ErrorCode.FORBIDDEN)
+        }
+    }
+
+    private fun validateDraftForPublish(memberId: Long, bundle: Bundle, visibility: Visibility?): List<Long> {
+        access.requireParticipant(memberId, bundle)
+        suspensionGuard.requireNotSuspended(bundle.bunchId)
+        val profanityState = profanityEvaluator.draftProfanity(bundle, profanity.current())
+        profanityEvaluator.rejectProhibitedPublish(profanityState)
+        val blockers = profanityEvaluator.publishBlockers(bundle, profanityState) +
+            if (visibility == null && bundle.visibility == null) listOf("VISIBILITY_REQUIRED") else emptyList()
+        if (blockers.isNotEmpty()) mutations.fail(ErrorCode.BUNDLE_PUBLISH_BLOCKED, mapOf("reasons" to blockers))
+        return mutations.photoRows(bundle.id).map { it.photoId ?: mutations.fail(ErrorCode.BUNDLE_PUBLISH_BLOCKED) }
     }
 
     @Transactional

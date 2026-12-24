@@ -3,11 +3,13 @@ package com.bunch.bundle
 import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.Visibility
-import com.bunch.bundle.domain.BundleStatus
+import com.bunch.bundle.api.dto.BundleChangedEvent
 import com.bunch.bundle.api.dto.BundleDateRequest
 import com.bunch.bundle.api.dto.BundleParticipantRequest
 import com.bunch.bundle.api.dto.BundleTextRequest
 import com.bunch.bundle.api.dto.PublishBundleRequest
+import com.bunch.bundle.domain.BundleEventType
+import com.bunch.bundle.domain.BundleStatus
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
@@ -30,6 +32,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.ResultActions
@@ -37,6 +41,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.time.LocalDate
@@ -46,9 +51,13 @@ import java.util.UUID
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@RecordApplicationEvents
 class BundleHttpIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
+
+    @Autowired
+    private lateinit var events: ApplicationEvents
 
     @Autowired
     private lateinit var mapper: ObjectMapper
@@ -416,6 +425,127 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `publish validation checks authority suspension and required fields`() {
+        val f = fixture(photoCount = 1)
+        val id = createDraft(f.owner, f.bunchId, f.photoIds.single()).path("id").asLong()
+
+        validatePublish(account(), f.bunchId, id).expectError(ErrorCode.FORBIDDEN)
+        validatePublish(f.participant, f.bunchId, id).expectError(ErrorCode.FORBIDDEN)
+
+        val admin = account()
+        join(admin.memberId, issue(f.owner.memberId, f.bunchId))
+        jdbc.update(
+            "UPDATE bunch_memberships SET role = 'CO_OWNER' WHERE bunch_id = ? AND member_id = ?",
+            f.bunchId,
+            admin.memberId
+        )
+        validatePublish(admin, f.bunchId, id).expectError(ErrorCode.FORBIDDEN)
+
+        validatePublish(f.owner, f.bunchId, id)
+            .expectError(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
+            .andExpect(jsonPath("$.error.detail.reasons.length()").value(3))
+            .andExpect(jsonPath("$.error.detail.reasons[0]").value("TITLE_REQUIRED"))
+            .andExpect(jsonPath("$.error.detail.reasons[1]").value("COMMENTS_REQUIRED"))
+            .andExpect(jsonPath("$.error.detail.reasons[2]").value("VISIBILITY_REQUIRED"))
+
+        jdbc.update(
+            "INSERT INTO bunch_suspensions (bunch_id, period, started_at) VALUES (?, 'PERMANENT', now())",
+            f.bunchId
+        )
+        try {
+            validatePublish(f.owner, f.bunchId, id)
+                .expectError(ErrorCode.BUNCH_SUSPENDED)
+                .andExpect(jsonPath("$.error.detail.permanent").value(true))
+        } finally {
+            jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id = ?", f.bunchId)
+        }
+    }
+
+    @Test
+    fun `publish validation checks latest profanity and ready original photos`() {
+        val f = fixture(photoCount = 1)
+        val id = readyDraft(f)
+        val request = PublishBundleRequest(visibility = Visibility.PUBLIC)
+
+        val title = titleRequest(f.owner, f.bunchId, id, "테스트 시발 제목", 1)
+            .andExpect(status().isOk).andReturn().data()
+        val comment = commentRequest(f.participant, f.bunchId, id, "테스트 시발 코멘트", 1)
+            .andExpect(status().isOk).andReturn().data()
+        validatePublish(f.owner, f.bunchId, id, request)
+            .expectError(ErrorCode.PROHIBITED_WORD)
+            .andExpect(jsonPath("$.error.detail.fields.length()").value(2))
+            .andExpect(jsonPath("$.error.detail.fields[0]").value("title"))
+            .andExpect(jsonPath("$.error.detail.fields[1]").value("comments"))
+            .andExpect(jsonPath("$.error.detail.commentMemberIds[0]").value(f.participant.memberId.toInt()))
+
+        titleRequest(f.owner, f.bunchId, id, "정상 제목", title.path("titleVersion").asLong())
+            .andExpect(status().isOk)
+        val commentVersion = comment.path("comments").first { it.path("memberId").asLong() == f.participant.memberId }
+            .path("version").asLong()
+        commentRequest(f.participant, f.bunchId, id, "정상 코멘트", commentVersion).andExpect(status().isOk)
+        visibilityRequest(f.owner, f.bunchId, id, Visibility.PRIVATE, 0, BundleStatus.DRAFT)
+            .andExpect(status().isOk)
+        validatePublish(f.owner, f.bunchId, id).andExpect(status().isNoContent)
+
+        jdbc.update("UPDATE photos SET processing_status = 'PENDING' WHERE id = ?", f.photoIds.single())
+        validatePublish(f.owner, f.bunchId, id, request).expectError(ErrorCode.INVALID_INPUT)
+    }
+
+    @Test
+    fun `publish validation is side effect free and final publish rechecks the draft before honoring retries`() {
+        val f = fixture(photoCount = 1)
+        val id = readyDraft(f)
+        val state = detail(f.owner, f.bunchId, id)
+        val rowSql = "SELECT row_to_json(bundles)::text FROM bundles WHERE id = ?"
+        val before = jdbc.queryForObject(rowSql, String::class.java, id)
+        val request = PublishBundleRequest(expectedRevision = 0, visibility = Visibility.PUBLIC)
+        val requests = count("bundle_requests")
+        val notifications = count("notifications")
+        val pushJobs = count("push_jobs")
+        events.clear()
+
+        validatePublish(f.owner, f.bunchId, id, request)
+            .andExpect(status().isNoContent)
+            .andExpect(content().string(""))
+        assertThat(jdbc.queryForObject(rowSql, String::class.java, id)).isEqualTo(before)
+        assertThat(count("bundle_requests")).isEqualTo(requests)
+        assertThat(count("notifications")).isEqualTo(notifications)
+        assertThat(count("push_jobs")).isEqualTo(pushJobs)
+        assertThat(events.stream(BundleChangedEvent::class.java).count()).isZero()
+
+        val memberCommentVersion = state.path("comments")
+            .first { it.path("memberId").asLong() == f.participant.memberId }
+            .path("version").asLong()
+        val cleared = commentRequest(f.participant, f.bunchId, id, "", memberCommentVersion)
+            .andExpect(status().isOk).andReturn().data()
+        val key = UUID.randomUUID()
+        publishRequest(f.owner, f.bunchId, id, key, request)
+            .expectError(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
+            .andExpect(jsonPath("$.error.detail.reasons.length()").value(1))
+            .andExpect(jsonPath("$.error.detail.reasons[0]").value("COMMENTS_REQUIRED"))
+
+        val clearedVersion = cleared.path("comments")
+            .first { it.path("memberId").asLong() == f.participant.memberId }
+            .path("version").asLong()
+        commentRequest(f.participant, f.bunchId, id, "다시 저장한 코멘트", clearedVersion).andExpect(status().isOk)
+        events.clear()
+        val published = publishRequest(f.owner, f.bunchId, id, key, request)
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value(BundleStatus.PUBLISHED.name))
+            .andReturn().data()
+        val retry = publishRequest(f.owner, f.bunchId, id, key, request)
+            .andExpect(status().isOk).andReturn().data()
+        assertThat(retry.path("revision")).isEqualTo(published.path("revision"))
+
+        validatePublish(f.owner, f.bunchId, id, request)
+            .expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
+            .andExpect(jsonPath("$.error.detail").doesNotExist())
+        assertThat(events.stream(BundleChangedEvent::class.java)
+            .filter { it.bundleId == id && it.type == BundleEventType.PUBLISHED }
+            .count()).isEqualTo(1)
+    }
+
+    @Test
     fun `published bundles reject late drafts and legacy individual or self comment updates`() {
         val fixture = fixture(photoCount = 1, participantUploads = false)
         val bundle = createDraft(fixture.owner, fixture.bunchId, fixture.photoIds.single())
@@ -475,12 +605,12 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
             .asLong()
 
         val revision = detail(fixture.owner, fixture.bunchId, bundleId).path("revision").asLong()
-        val published = mvc.perform(
-            post("${bundlePath(fixture.bunchId, bundleId)}/publish")
-                .header(HttpHeaders.AUTHORIZATION, bearer(fixture.owner))
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(mapper.writeValueAsBytes(PublishBundleRequest(revision)))
+        val published = publishRequest(
+            fixture.owner,
+            fixture.bunchId,
+            bundleId,
+            UUID.randomUUID(),
+            PublishBundleRequest(revision)
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value(BundleStatus.PUBLISHED.name))
@@ -530,6 +660,40 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
         assertThat(commentContent(unchanged, fixture.owner.memberId)).isEqualTo("생성자 코멘트")
         assertThat(unchanged.path("revision").asLong()).isEqualTo(published.path("revision").asLong())
     }
+
+    private fun readyDraft(f: Fixture): Long {
+        val id = createDraft(f.owner, f.bunchId, f.photoIds.single()).path("id").asLong()
+        titleRequest(f.owner, f.bunchId, id, "초안 제목", 0).andExpect(status().isOk)
+        commentRequest(f.owner, f.bunchId, id, "생성자 코멘트", 0).andExpect(status().isOk)
+        commentRequest(f.participant, f.bunchId, id, "참여자 코멘트", 0).andExpect(status().isOk)
+        return id
+    }
+
+    private fun validatePublish(
+        auth: Auth,
+        bunchId: Long,
+        bundleId: Long,
+        request: PublishBundleRequest = PublishBundleRequest()
+    ): ResultActions = mvc.perform(
+        post("${bundlePath(bunchId, bundleId)}/publish/validate")
+            .header(HttpHeaders.AUTHORIZATION, bearer(auth))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(request))
+    )
+
+    private fun publishRequest(
+        auth: Auth,
+        bunchId: Long,
+        bundleId: Long,
+        key: UUID,
+        request: PublishBundleRequest
+    ): ResultActions = mvc.perform(
+        post("${bundlePath(bunchId, bundleId)}/publish")
+            .header(HttpHeaders.AUTHORIZATION, bearer(auth))
+            .header("Idempotency-Key", key.toString())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(request))
+    )
 
     private fun fixture(photoCount: Int, participantUploads: Boolean = true): Fixture {
         val owner = account()
@@ -677,7 +841,7 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
         bundleId: Long,
         value: String,
         expectedVersion: Long,
-        mode: BundleStatus
+        mode: BundleStatus = BundleStatus.DRAFT
     ): ResultActions = mvc.perform(
         put("${bundlePath(bunchId, bundleId)}/comments/me")
             .header(HttpHeaders.AUTHORIZATION, bearer(auth))

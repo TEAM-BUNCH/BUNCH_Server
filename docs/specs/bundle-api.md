@@ -202,6 +202,7 @@ ID가 아니라 번들 내부 `BundlePhoto.id`다.
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/photos/changes` | `BundlePhotoChangesRequest` | `Idempotency-Key` | `BundleSnapshot` |
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/photos/{bundlePhotoId}/move` | `MoveBundlePhotoRequest` | 선택 `X-Request-Id` | `BundleSnapshot` |
 | `PUT` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/photos/{photoId}/pick` | `BundlePhotoPickRequest` | 없음 | `BundlePhotoPicks` |
+| `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/publish/validate` | `PublishBundleRequest` | 없음 | `204 No Content` |
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/publish` | `PublishBundleRequest` | `Idempotency-Key` | `BundleSnapshot` |
 | `DELETE` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}` | 없음 | 선택 `X-Request-Id` | `null` |
 
@@ -484,6 +485,21 @@ WITHDRAWN 계정이나 새 계정은 복구하지 않는다.
 빠른 입력은 마지막 희망 상태로 합친다. `409` 또는 응답 유실이면 snapshot을 다시 읽은
 뒤 최신 희망 상태만 재시도하고, 오프라인 요청을 무한 replay하지 않는다.
 
+### 발행 전 검증 (IMP-002, #339)
+
+전체 공개·일부 공개의 발행 화면 전환 전에 `POST /{bundleId}/publish/validate`로 발행 가능 여부를
+확인한다. 멤버 공개의 기존 발행 흐름은 그대로 사용할 수 있다.
+발행과 같은 JSON 요청을 받으며 `Idempotency-Key`는 필요하지 않다. 요청에서 공개 범위를
+생략하면 초안의 저장된 범위를 사용한다. `expectedRevision`은 호환 필드이며 불일치를 허용한다.
+
+현재 번치 소속과 초안 생성자 또는 참여 중인 관리자 권한을 확인한다. 실제 발행과 동일한 번치
+이용 제한, 필수 조건, 금칙어, 원본 사진 READY 검사를 적용한다. 이미 발행된 번들은 접근과
+발행 권한 확인 후 HTTP 409 `BUNDLE_002`를 반환하며 추가 `detail`은 없다.
+READY가 아닌 원본은 실제 발행과 동일하게 HTTP 400 `COMMON_001`을 반환한다.
+
+성공 응답은 본문 없는 HTTP 204다. 읽기 전용 트랜잭션의 일관된 스냅샷에서 판단하므로 초안,
+revision, 활동, 멱등 기록이나 이벤트·알림에 변화가 없다. 이후 실제 발행은 잠금 아래 최신 데이터를 다시 확인한다.
+
 ### 발행
 
 ```json
@@ -698,7 +714,7 @@ nickname/imageUrl/profileAvailable을 제공한다. 비활성 작성자는 conte
 | 404 | `RESOURCE_001` | 없는 번들·번들 사진 또는 경로 번치와 다른 번들 | null |
 | 409 | `REQUEST_001` | 같은 idempotency key의 fingerprint 불일치 | null |
 | 409 | `BUNDLE_001` | 번치 인원 부족·초안 10개 초과 | null |
-| 409 | `BUNDLE_002` | `mode`와 실제 상태 불일치, 발행 retry fingerprint 불일치 또는 PUBLISHED 픽 변경 | 보통 `{"status":"PUBLISHED"}` 또는 null |
+| 409 | `BUNDLE_002` | `mode`와 실제 상태 불일치, 발행 전 검증에서 이미 PUBLISHED, 발행 retry fingerprint 불일치 또는 PUBLISHED 픽 변경 | 보통 `{"status":"PUBLISHED"}` 또는 null |
 | 409 | `BUNDLE_003` | expected version/revision 불일치 | 일반 저장은 현재 값과 `version`, 픽은 현재 `BundlePhotoPicks` |
 | 409 | `BUNDLE_005` | 발행 조건 미충족 | `{"reasons":[...]}` |
 | 409 | `BUNDLE_006` | 사진 최종 수·현재 anchor·사진 구성 충돌 | 현재 bundle 내용 또는 `{photos,dateChips}` |

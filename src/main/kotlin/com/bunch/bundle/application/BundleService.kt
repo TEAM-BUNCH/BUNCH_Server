@@ -495,6 +495,9 @@ class BundleService(
         return snapshots.snapshot(bundle, actor.memberId)
     }
 
+    fun validatePublish(actor: BundleActor, bunchId: Long, id: Long, request: PublishBundleRequest) =
+        publishService.validatePublish(actor, bunchId, id, request)
+
     fun publish(actor: BundleActor, bunchId: Long, id: Long, key: UUID, request: PublishBundleRequest): BundleSnapshot =
         publishService.publish(actor, bunchId, id, key, request)
 
