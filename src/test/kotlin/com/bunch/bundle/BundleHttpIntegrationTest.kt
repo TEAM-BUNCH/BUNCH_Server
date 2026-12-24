@@ -537,6 +537,8 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
             .andExpect(status().isOk).andReturn().data()
         assertThat(retry.path("revision")).isEqualTo(published.path("revision"))
 
+        validatePublish(f.participant, f.bunchId, id, request).expectError(ErrorCode.FORBIDDEN)
+        publishRequest(f.participant, f.bunchId, id, key, request).expectError(ErrorCode.FORBIDDEN)
         validatePublish(f.owner, f.bunchId, id, request)
             .expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
             .andExpect(jsonPath("$.error.detail").doesNotExist())

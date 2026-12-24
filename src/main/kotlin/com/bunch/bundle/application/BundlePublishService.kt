@@ -52,7 +52,7 @@ class BundlePublishService(
     fun validatePublish(actor: BundleActor, bunchId: Long, id: Long, request: PublishBundleRequest) {
         val bundle = access.read(actor.memberId, bunchId, id)
         requirePublishPermission(actor.memberId, bundle)
-        val originalIds = validateDraftForPublish(actor.memberId, bundle, request.visibility)
+        val originalIds = validateDraftForPublish(bundle, request.visibility)
         photoService.findReadyPhotosForBunch(bunchId, originalIds)
     }
 
@@ -76,7 +76,7 @@ class BundlePublishService(
             mutations.remember(actor.memberId, bundle, operation, key, fingerprint)
             return snapshots.snapshot(bundle, actor.memberId)
         }
-        val originalIds = validateDraftForPublish(actor.memberId, bundle, request.visibility)
+        val originalIds = validateDraftForPublish(bundle, request.visibility)
         photoService.lockReadyPhotosForConnection(bunchId, originalIds)
         request.visibility?.let { selected ->
             if (bundle.visibility != selected) {
@@ -111,8 +111,8 @@ class BundlePublishService(
         }
     }
 
-    private fun validateDraftForPublish(memberId: Long, bundle: Bundle, visibility: Visibility?): List<Long> {
-        access.requireParticipant(memberId, bundle)
+    private fun validateDraftForPublish(bundle: Bundle, visibility: Visibility?): List<Long> {
+        if (bundle.status != BundleStatus.DRAFT) mutations.fail(ErrorCode.BUNDLE_STATE_CONFLICT)
         suspensionGuard.requireNotSuspended(bundle.bunchId)
         val profanityState = profanityEvaluator.draftProfanity(bundle, profanity.current())
         profanityEvaluator.rejectProhibitedPublish(profanityState)

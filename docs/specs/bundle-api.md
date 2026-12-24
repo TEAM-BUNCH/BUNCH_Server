@@ -521,7 +521,7 @@ visibility는 최종 선택 값이다. expectedRevision은 선택 호환 필드�
 | TITLE_REQUIRED | 빈 제목 |
 | TITLE_TOO_LONG | CRDT 병합 제목이 40 grapheme 초과 |
 | TITLE_PROHIBITED_WORD | 제목에 금칙어가 있음 |
-| VISIBILITY_REQUIRED | 최종 범위도 기존 범위도 없음 (최종 발행 전용) |
+| VISIBILITY_REQUIRED | 요청과 저장된 초안 모두에 공개 범위가 없음 (발행 전 검증·최종 발행 공통) |
 | PARTICIPANTS_REQUIRED | 참여자 2명 미만 |
 | PARTICIPANT_INACTIVE | 비활성 참여자 |
 | COMMENTS_REQUIRED | 코멘트 미작성 참여자 |
