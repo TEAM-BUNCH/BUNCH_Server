@@ -4,6 +4,7 @@ import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.bunch.api.dto.BunchMembershipExitRequest
 import com.bunch.bunch.application.BunchMembershipExitService
 import com.bunch.photo.application.PhotoChangedEvent
+import com.bunch.photo.application.UndatedPhotoChangedEvent
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.BundleEventType
@@ -1121,7 +1122,9 @@ class BundleStompIntegrationTest : BunchIntegrationSupport() {
         } finally {
             jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id = ?", id)
         }
-        photoSignal(id)
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            events.publishEvent(UndatedPhotoChangedEvent(id))
+        }
         assertThat(owner.signal(id)).isEqualTo("home:PHOTO_CHANGED")
         jdbc.update(
             "INSERT INTO member_suspensions (member_id, period, started_at, ends_at) VALUES (?, 'PERMANENT', now(), NULL)",

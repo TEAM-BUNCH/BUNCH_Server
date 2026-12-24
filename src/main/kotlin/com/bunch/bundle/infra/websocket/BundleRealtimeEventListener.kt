@@ -4,6 +4,7 @@ import com.bunch.bunch.api.dto.MemberJoinedEvent
 import com.bunch.bunch.api.dto.MemberLeftEvent
 import com.bunch.notification.application.NotificationCreatedEvent
 import com.bunch.photo.application.PhotoChangedEvent
+import com.bunch.photo.application.UndatedPhotoChangedEvent
 import com.bunch.bundle.domain.BundleEventType
 import com.bunch.bundle.api.dto.BundleChangedEvent
 import com.bunch.bundle.api.dto.BundleActivityEvent
@@ -40,6 +41,9 @@ class BundleRealtimeEventListener(
 
     @TransactionalEventListener
     fun photoChanged(event: PhotoChangedEvent) = signal(event.bunchId, "PHOTO_CHANGED")
+
+    @TransactionalEventListener
+    fun undatedPhotoChanged(event: UndatedPhotoChangedEvent) = signal(event.bunchId, "PHOTO_CHANGED")
 
     @TransactionalEventListener
     fun notificationCreated(event: NotificationCreatedEvent) {
