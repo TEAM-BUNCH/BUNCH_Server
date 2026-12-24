@@ -19,6 +19,8 @@ import com.bunch.bunch.api.dto.toMyMembershipResponse
 import com.bunch.global.common.Sha256
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import com.bunch.global.security.BunchOwnerCheck
+import com.bunch.member.application.MemberSuspensionGuard
 import com.bunch.member.domain.MemberRepository
 import com.bunch.notification.domain.Notification
 import com.bunch.notification.domain.NotificationRepository
@@ -41,11 +43,15 @@ class BunchMembershipManagementService(
     private val memberships: BunchMembershipRepository,
     private val actions: BunchActionSupport,
     private val members: MemberRepository,
+    private val suspensions: MemberSuspensionGuard,
     private val notifications: NotificationRepository,
     private val pushJobs: PushJobWriter,
     private val events: ApplicationEventPublisher,
     private val clock: Clock
-) {
+) : BunchOwnerCheck {
+    override fun isActiveOwner(memberId: Long, bunchId: Long): Boolean =
+        memberships.findByMemberIdAndBunchIdAndStatus(memberId, bunchId)?.role == MembershipRole.OWNER
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun memberships(userId: Long, bunchId: Long): MembershipsResponse {
         validatePositiveId(bunchId)
@@ -53,6 +59,8 @@ class BunchMembershipManagementService(
         val bunch = bunches.findById(bunchId).orElseThrow { BusinessException(ErrorCode.RESOURCE_NOT_FOUND) }
         val current = memberships.findByMemberIdAndBunchIdAndStatus(userId, bunchId)
             ?: fail(ErrorCode.FORBIDDEN)
+        // Ownership may have changed since the filter checked it. Use this read snapshot.
+        if (current.role != MembershipRole.OWNER) suspensions.requireNotSuspended(userId)
         val activeMembers = memberships.findActiveMembers(bunchId)
 
         return MembershipsResponse(

@@ -1,6 +1,10 @@
 package com.bunch.member
 
 import com.bunch.bunch.BunchIntegrationSupport
+import com.bunch.bunch.api.dto.BunchMembershipExitRequest
+import com.bunch.bunch.api.dto.OwnerTransferRequest
+import com.bunch.bunch.application.BunchMembershipManagementService
+import com.bunch.bunch.domain.MembershipRole
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
@@ -43,6 +47,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.sql.Timestamp
@@ -84,6 +89,9 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     @MockitoBean
     private lateinit var apple: AppleTokenRevoker
 
+    @Autowired
+    private lateinit var management: BunchMembershipManagementService
+
     private val ownSessions = mutableListOf<Pair<String, Long>>()
     private val extraMemberIds = mutableListOf<Long>()
 
@@ -97,13 +105,135 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         jdbc.update("DELETE FROM push_preferences")
         jdbc.update("DELETE FROM bunch_access_notices")
         jdbc.update("DELETE FROM bunch_action_requests")
+        jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id IN (SELECT id FROM bunches)")
         jdbc.update("DELETE FROM member_suspensions")
         extraMemberIds.forEach { jdbc.update("DELETE FROM members WHERE id = ?", it) }
         extraMemberIds.clear()
     }
 
     @Test
-    fun `a suspended member is refused with the reason and the end whatever is asked`() {
+    fun `suspended owner can hand over a suspended bunch to a permanently suspended member and withdraw`() {
+        val owner = member()
+        val guest = member()
+        identity(owner, "KAKAO", "suspended-access-transfer-$owner")
+        val bunch = create(owner)
+        join(guest, issue(owner, bunch.id))
+        val foreign = create(guest)
+        val foreignId = management.memberships(guest, foreign.id).myMembership.membershipId
+        val pair = signIn(owner)
+        val guestPair = signIn(guest)
+        suspend(owner, Instant.now().plus(7, ChronoUnit.DAYS))
+        suspend(guest, null)
+        jdbc.update(
+            "INSERT INTO bunch_suspensions (bunch_id, period, started_at) VALUES (?, 'PERMANENT', now())",
+            bunch.id
+        )
+        val path = "/api/v1/bunches/${bunch.id}"
+        listOf(
+            ask(guestPair, get("$path/memberships")),
+            ask(guestPair, post("$path/owner-transfer")),
+            ask(pair, get("/api/v1/bunches/${foreign.id}/memberships")),
+            ask(pair, post("/api/v1/bunches/${foreign.id}/owner-transfer")),
+            ask(pair, get("$path/home")),
+            ask(pair, get("$path/members")),
+            ask(pair, put("$path/last-used")),
+            ask(pair, post("$path/leave")),
+            ask(pair, post("$path/deletion")),
+            ask(pair, post("/api/v1/auth/ws-token"))
+        ).forEach { assertThat(refusal(it)["code"].asText()).isEqualTo("USER_008") }
+
+        val response = ask(pair, get("$path/memberships"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.members.length()").value(2))
+            .andReturn().response
+        val data = mapper.readTree(response.contentAsByteArray)["data"]
+        val actor = data["myMembership"]["membershipId"].asLong()
+        val target = data["members"].single { it["memberId"].asLong() == guest }["membershipId"].asLong()
+        val version = data["membershipVersion"].asLong()
+
+        fun transfer(request: OwnerTransferRequest) = ask(
+            pair,
+            post("$path/owner-transfer")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsBytes(request))
+        )
+
+        transfer(OwnerTransferRequest(actor, version, foreignId)).andExpect(status().isNotFound)
+        transfer(OwnerTransferRequest(target, version, actor)).andExpect(status().isForbidden)
+        transfer(OwnerTransferRequest(actor, version - 1, target)).andExpect(status().isConflict)
+        transfer(OwnerTransferRequest(actor, version, target)).andExpect(status().isOk)
+        assertThat(refusal(ask(pair, get("$path/memberships")))["code"].asText()).isEqualTo("USER_008")
+        assertError(ErrorCode.MEMBER_SUSPENDED) { management.memberships(owner, bunch.id) }
+        ask(guestPair, get("$path/memberships"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.myMembership.role").value("OWNER"))
+        ask(pair, post("/api/v1/members/me/withdrawal")).andExpect(status().isOk)
+        assertThat(count("bunches WHERE id = ${bunch.id}")).isEqualTo(1)
+    }
+
+    @Test
+    fun `only one concurrent handover to suspended candidates succeeds`() {
+        val owner = member()
+        val temporary = member()
+        val permanent = member()
+        val bunch = create(owner)
+        join(temporary, issue(owner, bunch.id))
+        join(permanent, issue(owner, bunch.id))
+        suspend(temporary, Instant.now().plus(7, ChronoUnit.DAYS))
+        suspend(permanent, null)
+        val before = management.memberships(owner, bunch.id)
+        val candidates = before.members.filterNot { it.isMe }
+        val results = concurrently(candidates.map { candidate ->
+            {
+                management.transferOwner(
+                    owner,
+                    bunch.id,
+                    UUID.randomUUID(),
+                    OwnerTransferRequest(
+                        before.myMembership.membershipId,
+                        before.membershipVersion,
+                        candidate.membershipId
+                    )
+                )
+            }
+        })
+        assertThat(results.count { it.isSuccess }).isEqualTo(1)
+        assertThat(results.single { it.isFailure }.exceptionOrNull()).isInstanceOf(BusinessException::class.java)
+        val after = management.memberships(owner, bunch.id)
+        assertThat(after.membershipVersion).isEqualTo(before.membershipVersion + 1)
+        val winner = after.members.single { it.role == MembershipRole.OWNER }
+        assertThat(winner.memberId).isIn(temporary, permanent)
+    }
+
+    @Test
+    fun `a leaving owner can designate a temporarily or permanently suspended successor`() {
+        val owner = member()
+        val pair = signIn(owner)
+        for (end in listOf(Instant.now().plus(7, ChronoUnit.DAYS), null)) {
+            val successor = member()
+            val bunch = create(owner)
+            join(successor, issue(owner, bunch.id))
+            suspend(successor, end)
+            val state = management.memberships(owner, bunch.id)
+            val request = BunchMembershipExitRequest(
+                state.myMembership.membershipId,
+                state.membershipVersion,
+                state.members.single { !it.isMe }.membershipId
+            )
+            ask(
+                pair,
+                post("/api/v1/bunches/${bunch.id}/leave")
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsBytes(request))
+            ).andExpect(status().isOk)
+            assertThat(management.memberships(successor, bunch.id).myMembership.role).isEqualTo(MembershipRole.OWNER)
+        }
+    }
+
+    @Test
+    fun `ordinary services refuse a suspended member with the reason and the end`() {
         val member = member()
         val other = member()
         val pair = signIn(member)
@@ -123,14 +253,8 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
             onboarding(pair),
             ask(pair, get("/api/v1/members/me")),
             ask(pair, multipart(HttpMethod.PUT, "/api/v1/members/me/profile").file(profilePart)),
-            ask(pair, get("/api/v1/bunches/${bunch.id}/memberships")),
-            ask(
-                pair,
-                post("/api/v1/bunches/${bunch.id}/owner-transfer")
-                    .header("Idempotency-Key", UUID.randomUUID().toString())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"actorMembershipId":1,"targetMembershipId":2,"expectedMembershipVersion":1}""")
-            ),
+            ask(pair, get("/api/v1/bunches/${bunch.id}/members")),
+            ask(pair, get("/api/v1/bunches/${bunch.id}/home")),
             ask(pair, get("/api/v1/feed/advertisements/1")),
             ask(pair, post("/api/v1/auth/ws-token"))
         ).forEach {
@@ -525,6 +649,8 @@ class MemberSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         sessions.delete(tokens.getSessionId(pair.accessToken), target)
 
         listOf(
+            mvc.perform(get("/api/v1/bunches/1/memberships")),
+            ask(pair, post("/api/v1/bunches/1/owner-transfer")),
             mvc.perform(get("/api/v1/members/me/suspension")),
             mvc.perform(get("/api/v1/members/me/withdrawal/check")),
             mvc.perform(post("/api/v1/members/me/withdrawal")),
