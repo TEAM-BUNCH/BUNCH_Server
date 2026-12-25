@@ -1,21 +1,35 @@
 package com.bunch.social
 
 import com.bunch.bunch.BunchIntegrationSupport
+import com.bunch.bunch.domain.BunchRepository
 import com.bunch.social.api.dto.RecommendationReasonType
 import com.bunch.social.application.BunchRecommendationService
+import com.bunch.social.domain.BunchFollowRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyCollection
+import org.mockito.Mockito.doAnswer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import java.util.Random
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest
 @ActiveProfiles("test")
 class BunchRecommendationIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var recommendations: BunchRecommendationService
+
+    // A repository interface cannot call its real method as a spy, so the card read is answered from this one.
+    @MockitoSpyBean
+    private lateinit var cards: BunchFollowRepository
+
+    @Autowired
+    private lateinit var bunchRepository: BunchRepository
 
     // A suspension record stays when its bunch is deleted, so the shared cleanup does not remove it.
     @AfterEach
@@ -229,6 +243,94 @@ class BunchRecommendationIntegrationTest : BunchIntegrationSupport() {
 
         assertThat(items.map { it.bunch.id }).containsExactlyInAnyOrder(bySuspended, byWithdrawn)
         assertThat(items.map { it.reason.type }).containsOnly(RecommendationReasonType.RECENT_BUNDLE)
+    }
+
+    @Test
+    fun `a bunch the operator hid is not named as the reason and not counted`() {
+        val viewer = member()
+        val mine = create(viewer, "Mine").id
+        val visible = publicBunch("Walkers", bundle = false)
+        val hidden = publicBunch("Taken Down", bundle = false)
+        val candidate = publicBunch("Candidate")
+        listOf(visible, hidden).forEach { follow(mine, it) }
+        follow(visible, candidate)
+        follow(hidden, candidate)
+        hide(hidden)
+
+        val item = recommendations.recommend(viewer).items.single()
+
+        assertThat(item.reason.type).isEqualTo(RecommendationReasonType.FOLLOWED_BY_ONE)
+        assertThat(item.reason.bunchName).isEqualTo("Walkers")
+        assertThat(item.reason.message).doesNotContain("Taken Down")
+    }
+
+    @Test
+    fun `a bunch known only through a hidden bunch falls back to the recent bundle reason`() {
+        val viewer = member()
+        val mine = create(viewer, "Mine").id
+        val hidden = publicBunch("Taken Down", bundle = false)
+        val candidate = publicBunch("Candidate")
+        follow(mine, hidden)
+        follow(hidden, candidate)
+        hide(hidden)
+
+        val item = recommendations.recommend(viewer).items.single()
+
+        assertThat(item.bunch.id).isEqualTo(candidate)
+        assertThat(item.reason.type).isEqualTo(RecommendationReasonType.RECENT_BUNDLE)
+        assertThat(item.reason.bunchName).isNull()
+    }
+
+    @Test
+    fun `a bunch known only through a hidden bunch does not take the places of the known ones first`() {
+        val viewer = member()
+        val mine = create(viewer, "Mine").id
+        val hidden = publicBunch("Taken Down", bundle = false)
+        follow(mine, hidden)
+        hide(hidden)
+        val throughHidden = List(3) { publicBunch("Via$it") }
+        val recentOnly = List(3) { publicBunch("Recent$it") }
+        throughHidden.forEach { follow(hidden, it) }
+
+        // Known bunches come before the recent ones, so if the hidden bunch still made three of them known, those
+        // three would be given every time. With no real relation all six compete, whatever the draw is.
+        val given = (1L..20L).flatMap { seed ->
+            recommendations.recommend(viewer, Random(seed)).items.map { it.bunch.id }
+        }
+
+        assertThat(given).containsAnyElementsOf(recentOnly)
+        assertThat(given).containsAnyElementsOf(throughHidden)
+    }
+
+    @Test
+    fun `a bunch deleted while the list is built is left out and the rest is still given`() {
+        val viewer = member()
+        create(viewer, "Mine")
+        val kept = publicBunch("Kept")
+        val gone = publicBunch("Gone")
+        // Both are chosen, then one is deleted before its card is read.
+        doAnswer {
+            deleteFromOtherConnection(gone)
+            bunchRepository.findAllById(it.getArgument<Collection<Long>>(0))
+        }.`when`(cards).findCardBunches(anyCollection())
+
+        val items = recommendations.recommend(viewer, Random(2)).items
+
+        assertThat(items.map { it.bunch.id }).containsExactly(kept)
+    }
+
+    // The service reads in a read-only transaction of this thread, so another connection deletes, as a request would.
+    private fun deleteFromOtherConnection(bunchId: Long) {
+        val delete = CompletableFuture.runAsync { jdbc.update("DELETE FROM bunches WHERE id = ?", bunchId) }
+        delete.get(10, TimeUnit.SECONDS)
+    }
+
+    private fun hide(bunchId: Long) {
+        jdbc.update(
+            "INSERT INTO feed_content_hides (target_kind, target_id, reason, created_at) " +
+                "VALUES ('BUNCH', ?, 'op', now())",
+            bunchId
+        )
     }
 
     private fun publicBunch(

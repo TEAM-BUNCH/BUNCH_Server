@@ -7,11 +7,15 @@ import java.time.Instant
 
 interface BunchRecommendationRepository : Repository<Bunch, Long> {
     // Candidates the current bunch knows: followed by a bunch it follows, or sharing a member.
+    // The bunch in the middle is held to the operator's hide like the candidate, so a bunch the operator took down
+    // does not make anything "known". A restricted bunch in the middle still counts (docs/specs/bunch-social.md).
     @Query(value = "SELECT c.id FROM bunches c WHERE " + CANDIDATE + """
         AND (EXISTS (SELECT 1 FROM bunch_follows mine
                 JOIN bunch_follows theirs ON theirs.follower_bunch_id = mine.followed_bunch_id
+                JOIN bunches o ON o.id = mine.followed_bunch_id
                 WHERE mine.follower_bunch_id = :currentBunchId AND mine.status = 'APPROVED'
-                    AND theirs.followed_bunch_id = c.id AND theirs.status = 'APPROVED')
+                    AND theirs.followed_bunch_id = c.id AND theirs.status = 'APPROVED'
+                    AND """ + NOT_HIDDEN + """)
             OR EXISTS (SELECT 1 FROM bunch_memberships mine
                 JOIN bunch_memberships theirs ON theirs.member_id = mine.member_id
                 JOIN members member ON member.id = mine.member_id
@@ -30,14 +34,16 @@ interface BunchRecommendationRepository : Repository<Bunch, Long> {
     """, nativeQuery = true)
     fun findRecentlyPublished(currentBunchId: Long, since: Instant): List<Long>
 
+    // A bunch in the middle that the operator took down is neither named nor counted as the reason.
     @Query(value = """
-        SELECT theirs.followed_bunch_id AS "candidateId", middle.name AS "middleBunchName"
+        SELECT theirs.followed_bunch_id AS "candidateId", o.name AS "middleBunchName"
         FROM bunch_follows mine
         JOIN bunch_follows theirs ON theirs.follower_bunch_id = mine.followed_bunch_id AND theirs.status = 'APPROVED'
-        JOIN bunches middle ON middle.id = mine.followed_bunch_id
+        JOIN bunches o ON o.id = mine.followed_bunch_id
         WHERE mine.follower_bunch_id = :currentBunchId AND mine.status = 'APPROVED'
             AND theirs.followed_bunch_id IN (:candidateIds)
-        ORDER BY theirs.followed_bunch_id, middle.id
+            AND """ + NOT_HIDDEN + """
+        ORDER BY theirs.followed_bunch_id, o.id
     """, nativeQuery = true)
     fun findFollowedBy(currentBunchId: Long, candidateIds: Collection<Long>): List<FollowedByLink>
 
@@ -64,6 +70,14 @@ interface BunchRecommendationRepository : Repository<Bunch, Long> {
                     AND bundle_hide.reporter_bunch_id IS NULL)
         """
 
+        // A bunch (alias o) that the operator has not taken down. Used for the candidate and for the bunch whose follow
+        // makes the candidate known, so both are held to one rule.
+        private const val NOT_HIDDEN = """
+            NOT EXISTS (SELECT 1 FROM feed_content_hides bunch_hide
+                WHERE bunch_hide.target_kind = 'BUNCH' AND bunch_hide.target_id = o.id
+                    AND bunch_hide.reporter_bunch_id IS NULL)
+        """
+
         // Feed 6.4.3 logic 2. Waiting for approval is not following, so a requested bunch is not a candidate.
         private const val CANDIDATE = """
             c.visibility = 'PUBLIC' AND c.id <> :currentBunchId
@@ -72,9 +86,7 @@ interface BunchRecommendationRepository : Repository<Bunch, Long> {
             AND NOT EXISTS (SELECT 1 FROM bunch_blocks block WHERE
                 (block.blocker_bunch_id = :currentBunchId AND block.blocked_bunch_id = c.id)
                 OR (block.blocked_bunch_id = :currentBunchId AND block.blocker_bunch_id = c.id))
-            AND NOT EXISTS (SELECT 1 FROM feed_content_hides bunch_hide
-                WHERE bunch_hide.target_kind = 'BUNCH' AND bunch_hide.target_id = c.id
-                    AND bunch_hide.reporter_bunch_id IS NULL)
+            AND EXISTS (SELECT 1 FROM bunches o WHERE o.id = c.id AND """ + NOT_HIDDEN + """)
             AND NOT EXISTS (SELECT 1 FROM bunch_suspensions suspension
                 WHERE suspension.bunch_id = c.id AND suspension.released_at IS NULL
                     AND (suspension.ends_at IS NULL OR suspension.ends_at > now()))

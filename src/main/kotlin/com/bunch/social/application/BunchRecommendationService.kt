@@ -54,8 +54,9 @@ class BunchRecommendationService(
         if (ids.isEmpty()) return RecommendedBunchList(emptyList())
         val bunches = cards.findCardBunches(ids).associateBy { it.id }
         val notFollowed = FollowResult.from(null)
-        val items = ids.map { id ->
-            val bunch = bunches.getValue(id)
+        // A bunch deleted after it was chosen has no card any more, so it is left out instead of failing the list.
+        val items = ids.mapNotNull { id ->
+            val bunch = bunches[id] ?: return@mapNotNull null
             RecommendedBunchItem(
                 bunch = BunchSocialCard.from(bunch, imageUrls.profile(bunch.imageKey)),
                 introduction = bunch.introduction,
