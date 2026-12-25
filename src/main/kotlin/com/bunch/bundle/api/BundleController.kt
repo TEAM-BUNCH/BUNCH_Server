@@ -112,9 +112,10 @@ class BundleController(
         authentication: Authentication,
         @PathVariable bunchId: Long,
         @PathVariable bundleId: Long,
+        @RequestHeader("Idempotency-Key") key: UUID,
         @RequestBody request: PublishBundleRequest
     ) {
-        bundles.validatePublish(actor(authentication), bunchId, bundleId, request)
+        bundles.validatePublish(actor(authentication), bunchId, bundleId, key, request)
     }
 
     @PostMapping("/{bundleId}/publish")

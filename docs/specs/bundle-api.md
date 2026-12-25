@@ -57,7 +57,7 @@ UTC 정시 기준 2시간 후 만료되는 signed GET URL이다. URL은 DB·멱�
 JSON 필드명은 Kotlin DTO의 camelCase를 사용한다. 날짜는 `yyyy-MM-dd`, 시각은
 ISO-8601 UTC offset을 포함한 `Instant` 문자열을 사용한다. enum 값은 대문자 문자열이다.
 
-모든 REST 응답은 기존 공통 envelope를 사용한다.
+본문 없는 발행 전 검증 성공을 제외한 REST 응답은 기존 공통 envelope를 사용한다.
 
 ```json
 {
@@ -202,7 +202,7 @@ ID가 아니라 번들 내부 `BundlePhoto.id`다.
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/photos/changes` | `BundlePhotoChangesRequest` | `Idempotency-Key` | `BundleSnapshot` |
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/photos/{bundlePhotoId}/move` | `MoveBundlePhotoRequest` | 선택 `X-Request-Id` | `BundleSnapshot` |
 | `PUT` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/photos/{photoId}/pick` | `BundlePhotoPickRequest` | 없음 | `BundlePhotoPicks` |
-| `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/publish/validate` | `PublishBundleRequest` | 없음 | `204 No Content` |
+| `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/publish/validate` | `PublishBundleRequest` | `Idempotency-Key` | `204 No Content` |
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/publish` | `PublishBundleRequest` | `Idempotency-Key` | `BundleSnapshot` |
 | `DELETE` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}` | 없음 | 선택 `X-Request-Id` | `null` |
 
@@ -487,18 +487,18 @@ WITHDRAWN 계정이나 새 계정은 복구하지 않는다.
 
 ### 발행 전 검증 (IMP-002, #339)
 
-전체 공개·일부 공개의 발행 화면 전환 전에 `POST /{bundleId}/publish/validate`로 발행 가능 여부를
-확인한다. 멤버 공개의 기존 발행 흐름은 그대로 사용할 수 있다.
-발행과 같은 JSON 요청을 받으며 `Idempotency-Key`는 필요하지 않다. 요청에서 공개 범위를
-생략하면 초안의 저장된 범위를 사용한다. `expectedRevision`은 호환 필드이며 불일치를 허용한다.
+전체 공개·일부 공개의 업로드 버튼에서 `POST /{bundleId}/publish/validate`를 호출한 뒤 발행 화면으로
+전환한다. 앱은 업로드 시도마다 UUID `Idempotency-Key`를 생성하고 검증·발행·재시도에 같은 키와
+같은 JSON 본문을 보낸다. 공개 범위를 생략하면 검증 시점의 초안 범위를 사용한다.
+`expectedRevision`은 호환 필드이며 불일치를 허용한다.
 
-현재 번치 소속과 초안 생성자 또는 참여 중인 관리자 권한을 확인한다. 실제 발행과 동일한 번치
-이용 제한, 필수 조건, 금칙어, 원본 사진 READY 검사를 적용한다. 이미 발행된 번들은 접근과
-발행 권한 확인 후 HTTP 409 `BUNDLE_002`를 반환하며 추가 `detail`은 없다.
-READY가 아닌 원본은 실제 발행과 동일하게 HTTP 400 `COMMON_001`을 반환한다.
-
-성공 응답은 본문 없는 HTTP 204다. 읽기 전용 트랜잭션의 일관된 스냅샷에서 판단하므로 초안,
-revision, 활동, 멱등 기록이나 이벤트·알림에 변화가 없다. 이후 실제 발행은 잠금 아래 최신 데이터를 다시 확인한다.
+번치→번들 잠금 아래 현재 번치 소속과 초안 생성자 또는 참여 중인 관리자 권한, 번치 이용 제한,
+필수 조건, 금칙어, 원본 사진 READY를 검사한다. 처음 성공한 검증의 제목·CRDT·코멘트·참여자,
+사진 순서·픽·날짜·장소 및 최종 공개 범위를 키에 묶는다. 이후 초안 편집은 계속 가능하다.
+같은 키와 같은 본문으로 다시 검증하면 최초에 고정한 내용을 유지하며, 본문을 바꾸면 `REQUEST_001`이다.
+검증 성공은 본문 없는 HTTP 204다. 초안·revision·활동·이벤트·알림에는 변화가 없다.
+이미 발행된 번들은 접근과 발행 권한 확인 후 추가 detail 없이 HTTP 409 `BUNDLE_002`를 반환한다.
+READY가 아닌 원본은 HTTP 400 `COMMON_001`이다.
 
 ### 발행
 
@@ -511,10 +511,18 @@ visibility는 최종 선택 값이다. expectedRevision은 선택 호환 필드�
 새 클라이언트는 범위 화면에서 뒤로 갈 때 저장하지 않고 최종 요청에만 범위를 전달한다.
 발행 준비 snapshot.publishBlockers는 VISIBILITY_REQUIRED를 포함하지 않는다.
 
-번치→번들 잠금 아래 현재 참여·생성자/관리자 권한, 사진 원본 READY, 아래 조건을 재검사한다.
-선택 범위·최신 내용·참여자·publishedAt·publishedBy를 한 번에 저장하고 PUBLISHED로 전파한다.
-실패하면 범위 선택도 롤백한다. 같은 시점의 다른 편집은 이 잠금 순서 전후로 직렬 처리되며
-발행 뒤 도착한 DRAFT 저장은 BUNDLE_002다.
+준비된 키로 발행하면 최초 검증에서 고정한 내용을 사용한다. 그동안 저장된 코멘트 삭제·금칙어 입력
+등 초안 수정은 발행에 반영하지 않는다. 썸네일 URL·닉네임 등 조회 시 계산하는 값은 기존 응답
+계약을 따른다. 사전 검증을 사용한 요청자는 해당 초안의 전체·일부 공개 발행에 준비된 키를
+사용해야 한다. 범위를 생략한 발행도 같은 규칙을 따르며, 다른 키는 `BUNDLE_002`다.
+사전 검증 없이 우리 번치 멤버에게만 발행할 때는 `PRIVATE`를 명시한다. 사전 검증을 사용하지 않은
+기존 단일 발행은 실제 요청을 처음 처리하는 트랜잭션에서 내용을 결정한다.
+
+번치→번들→원본 사진 잠금 아래 현재 발행 권한·번치 이용 제한·참여 자격과 선택한 원본의 READY를
+재검사한다. 캡처한 참여자가 초안에서 나가거나 제외되면 해당 준비 본문을 지우고 같은 키의
+발행·재검증을 `BUNDLE_002`로 거부한다. 앱은 초안을 새로 읽고 새 키로 다시 검증한다.
+고정한 내용과 publishedAt·publishedBy를 한 번에 저장하고 PUBLISHED로 전파한다.
+실패하면 발행 상태와 변경 내용을 롤백한다. 발행 뒤 도착한 DRAFT 저장은 `BUNDLE_002`다.
 
 | reason | 조건 |
 | --- | --- |
@@ -529,13 +537,17 @@ visibility는 최종 선택 값이다. expectedRevision은 선택 호환 필드�
 | PHOTOS_REQUIRED | 사진 1~20장 조건 실패 |
 
 실제 발행자의 `publishedBy`와 `publisherNickname`은 snapshot·PUBLISHED에 포함한다.
-잠금 아래 최신 제목·참여자 코멘트를 재검사하며 금칙어 위반이면 일반 `BUNDLE_005`가 아니라
-HTTP 400 `COMMON_003`을 반환한다. `detail.fields`는 `title`·`comments`를, 코멘트 위반은
+잠금 아래 실제 발행에 사용할 제목·참여자 코멘트에 현재 금칙어 정책을 적용한다.
+위반 시 HTTP 400 `COMMON_003`을 반환한다. `detail.fields`는 `title`·`comments`를, 코멘트 위반은
 `detail.commentMemberIds`를 사용한다. 적발 단어는 반환하지 않는다.
 이탈자는 기존 익명화 규칙으로 이름을 표시하며 과거 알 수 없는 발행자는 null이다.
-같은 Idempotency-Key와 같은 body는 기존 결과를 반환한다. 같은 key의 다른 body는 REQUEST_001,
-다른 key는 최초 body fingerprint와 같을 때만 같은 발행을 반환한다.
-visibility를 생략한 legacy 요청은 expectedRevision-only fingerprint를 보존한다. 재시도는 내용을 재발행하지 않는다.
+준비된 발행은 실패 후 같은 키·본문으로 재시도해도 검증 당시 내용을 사용한다. 발행 성공 뒤 같은
+키·본문은 기존 결과를 재생하며, 같은 키의 다른 본문은 `REQUEST_001`이다. 다른 준비 키로
+중복 발행하면 `BUNDLE_002`를 반환한다. 발행 성공 후 준비 본문은 정리한다.
+준비 본문은 발행 성공·초안 삭제·해당 참여자의 참여 종료까지 보관한다. 원본이 영구 삭제됐다면
+앱은 초안을 다시 읽고 새 업로드 시도로 검증한다. 검증을 거치지 않은 기존 성공 기록은 동일한
+본문의 다른 키로도 결과 재생을 허용한다.
+visibility를 생략한 legacy 요청은 expectedRevision-only fingerprint를 보존한다.
 발행 후 OWNER 수정·삭제 계약은 기존 발행본 문서를 따른다.
 
 ### Idempotency-Key와 fingerprint
@@ -714,7 +726,7 @@ nickname/imageUrl/profileAvailable을 제공한다. 비활성 작성자는 conte
 | 404 | `RESOURCE_001` | 없는 번들·번들 사진 또는 경로 번치와 다른 번들 | null |
 | 409 | `REQUEST_001` | 같은 idempotency key의 fingerprint 불일치 | null |
 | 409 | `BUNDLE_001` | 번치 인원 부족·초안 10개 초과 | null |
-| 409 | `BUNDLE_002` | `mode`와 실제 상태 불일치, 발행 전 검증에서 이미 PUBLISHED, 발행 retry fingerprint 불일치 또는 PUBLISHED 픽 변경 | 보통 `{"status":"PUBLISHED"}` 또는 null |
+| 409 | `BUNDLE_002` | `mode`와 실제 상태 불일치, 발행 준비 키가 다르거나 무효화됨, 이미 발행된 번들의 재검증·별도 준비 키 발행, 기존 발행 retry fingerprint 불일치 또는 PUBLISHED 픽 변경 | 보통 `{"status":"PUBLISHED"}` 또는 null |
 | 409 | `BUNDLE_003` | expected version/revision 불일치 | 일반 저장은 현재 값과 `version`, 픽은 현재 `BundlePhotoPicks` |
 | 409 | `BUNDLE_005` | 발행 조건 미충족 | `{"reasons":[...]}` |
 | 409 | `BUNDLE_006` | 사진 최종 수·현재 anchor·사진 구성 충돌 | 현재 bundle 내용 또는 `{photos,dateChips}` |

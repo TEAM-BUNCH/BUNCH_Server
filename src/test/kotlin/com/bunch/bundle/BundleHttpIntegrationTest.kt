@@ -5,7 +5,11 @@ import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.api.dto.BundleChangedEvent
 import com.bunch.bundle.api.dto.BundleDateRequest
+import com.bunch.bundle.api.dto.BundleLocationInput
+import com.bunch.bundle.api.dto.BundleLocationsRequest
 import com.bunch.bundle.api.dto.BundleParticipantRequest
+import com.bunch.bundle.api.dto.BundlePhotoChangesRequest
+import com.bunch.bundle.api.dto.BundlePhotoPickRequest
 import com.bunch.bundle.api.dto.BundleTextRequest
 import com.bunch.bundle.api.dto.PublishBundleRequest
 import com.bunch.bundle.domain.BundleEventType
@@ -30,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.event.ApplicationEvents
@@ -492,59 +497,235 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `publish validation is side effect free and final publish rechecks the draft before honoring retries`() {
+    fun `publish uses the first validation snapshot after later edits and a failed attempt`() {
         val f = fixture(photoCount = 1)
         val id = readyDraft(f)
         val state = detail(f.owner, f.bunchId, id)
         val rowSql = "SELECT row_to_json(bundles)::text FROM bundles WHERE id = ?"
         val before = jdbc.queryForObject(rowSql, String::class.java, id)
         val request = PublishBundleRequest(expectedRevision = 0, visibility = Visibility.PUBLIC)
+        val key = UUID.randomUUID()
         val requests = count("bundle_requests")
+        val preparations = count("bundle_publish_preparations")
         val notifications = count("notifications")
         val pushJobs = count("push_jobs")
         events.clear()
 
-        validatePublish(f.owner, f.bunchId, id, request)
+        validatePublish(f.owner, f.bunchId, id, request, key)
             .andExpect(status().isNoContent)
             .andExpect(content().string(""))
+        val candidate = preparedSnapshot(id, key)
+        assertThat(candidate).isNotNull()
+        assertThat(count("bundle_publish_preparations")).isEqualTo(preparations + 1)
         assertThat(jdbc.queryForObject(rowSql, String::class.java, id)).isEqualTo(before)
         assertThat(count("bundle_requests")).isEqualTo(requests)
         assertThat(count("notifications")).isEqualTo(notifications)
         assertThat(count("push_jobs")).isEqualTo(pushJobs)
         assertThat(events.stream(BundleChangedEvent::class.java).count()).isZero()
 
-        val memberCommentVersion = state.path("comments")
+        val commentVersion = state.path("comments")
             .first { it.path("memberId").asLong() == f.participant.memberId }
             .path("version").asLong()
-        val cleared = commentRequest(f.participant, f.bunchId, id, "", memberCommentVersion)
-            .andExpect(status().isOk).andReturn().data()
-        val key = UUID.randomUUID()
-        publishRequest(f.owner, f.bunchId, id, key, request)
-            .expectError(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
-            .andExpect(jsonPath("$.error.detail.reasons.length()").value(1))
-            .andExpect(jsonPath("$.error.detail.reasons[0]").value("COMMENTS_REQUIRED"))
+        commentRequest(f.participant, f.bunchId, id, "", commentVersion).andExpect(status().isOk)
+        titleRequest(f.owner, f.bunchId, id, "나중에 저장한 시발 제목", state.path("titleVersion").asLong())
+            .andExpect(status().isOk)
+        val lateDraft = detail(f.owner, f.bunchId, id)
 
-        val clearedVersion = cleared.path("comments")
-            .first { it.path("memberId").asLong() == f.participant.memberId }
-            .path("version").asLong()
-        commentRequest(f.participant, f.bunchId, id, "다시 저장한 코멘트", clearedVersion).andExpect(status().isOk)
+        validatePublish(f.owner, f.bunchId, id, request, key).andExpect(status().isNoContent)
+        val changedRequest = request.copy(visibility = Visibility.PRIVATE)
+        validatePublish(f.owner, f.bunchId, id, changedRequest, key).expectError(ErrorCode.IDEMPOTENCY_CONFLICT)
+        publishRequest(f.owner, f.bunchId, id, key, changedRequest).expectError(ErrorCode.IDEMPOTENCY_CONFLICT)
+        assertThat(preparedSnapshot(id, key)).isEqualTo(candidate)
+        assertThat(count("bundle_publish_preparations")).isEqualTo(preparations + 1)
+
         events.clear()
+        val originalId = f.photoIds.single()
+        jdbc.update("UPDATE photos SET processing_status = 'PENDING' WHERE id = ?", originalId)
+        publishRequest(f.owner, f.bunchId, id, key, request).expectError(ErrorCode.INVALID_INPUT)
+        assertThat(count("bundle_requests")).isEqualTo(requests)
+        assertThat(preparedSnapshot(id, key)).isEqualTo(candidate)
+        val afterFailure = detail(f.owner, f.bunchId, id)
+        assertThat(afterFailure.path("status").asText()).isEqualTo(BundleStatus.DRAFT.name)
+        assertThat(afterFailure.path("title")).isEqualTo(lateDraft.path("title"))
+        assertThat(commentContent(afterFailure, f.participant.memberId)).isEmpty()
+        assertThat(events.stream(BundleChangedEvent::class.java).count()).isZero()
+
+        jdbc.update("UPDATE photos SET processing_status = 'READY' WHERE id = ?", originalId)
         val published = publishRequest(f.owner, f.bunchId, id, key, request)
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value(BundleStatus.PUBLISHED.name))
+            .andExpect(jsonPath("$.data.visibility").value(Visibility.PUBLIC.name))
             .andReturn().data()
+        assertThat(published.path("title")).isEqualTo(state.path("title"))
+        assertThat(commentContent(published, f.participant.memberId))
+            .isEqualTo(commentContent(state, f.participant.memberId))
+        assertThat(published.path("revision").asLong()).isGreaterThan(lateDraft.path("revision").asLong())
+
         val retry = publishRequest(f.owner, f.bunchId, id, key, request)
             .andExpect(status().isOk).andReturn().data()
         assertThat(retry.path("revision")).isEqualTo(published.path("revision"))
+        assertThat(retry.path("title")).isEqualTo(published.path("title"))
 
-        validatePublish(f.participant, f.bunchId, id, request).expectError(ErrorCode.FORBIDDEN)
+        validatePublish(f.participant, f.bunchId, id, request, key).expectError(ErrorCode.FORBIDDEN)
         publishRequest(f.participant, f.bunchId, id, key, request).expectError(ErrorCode.FORBIDDEN)
-        validatePublish(f.owner, f.bunchId, id, request)
+        validatePublish(f.owner, f.bunchId, id, request, key)
             .expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
             .andExpect(jsonPath("$.error.detail").doesNotExist())
         assertThat(events.stream(BundleChangedEvent::class.java)
             .filter { it.bundleId == id && it.type == BundleEventType.PUBLISHED }
             .count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `public publication cannot replace a prepared key or restore a participant who leaves`() {
+        val f = fixture(photoCount = 1)
+        val id = readyDraft(f)
+        val request = PublishBundleRequest()
+        val key = UUID.randomUUID()
+        visibilityRequest(f.owner, f.bunchId, id, Visibility.PUBLIC, 0, BundleStatus.DRAFT)
+            .andExpect(status().isOk)
+        validatePublish(f.owner, f.bunchId, id, request, key).andExpect(status().isNoContent)
+        visibilityRequest(f.owner, f.bunchId, id, Visibility.PRIVATE, 1, BundleStatus.DRAFT)
+            .andExpect(status().isOk)
+        publishRequest(f.owner, f.bunchId, id, UUID.randomUUID(), request)
+            .expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
+        publishRequest(f.owner, f.bunchId, id, UUID.randomUUID(), PublishBundleRequest(visibility = Visibility.PUBLIC))
+            .expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
+
+        mvc.perform(
+            post("${bundlePath(f.bunchId, id)}/leave")
+                .header(HttpHeaders.AUTHORIZATION, bearer(f.participant))
+        ).andExpect(status().isOk)
+
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM bundle_publish_preparations WHERE bundle_id = ? AND snapshot IS NOT NULL",
+            Long::class.java,
+            id
+        )).isZero()
+        validatePublish(f.owner, f.bunchId, id, request, key).expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
+        publishRequest(f.owner, f.bunchId, id, key, request).expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
+        assertThat(detail(f.owner, f.bunchId, id).path("status").asText()).isEqualTo(BundleStatus.DRAFT.name)
+    }
+
+    @Test
+    fun `publish rechecks a prepared co-owner after their role is revoked`() {
+        val f = fixture(photoCount = 1)
+        val id = readyDraft(f)
+        val request = PublishBundleRequest(visibility = Visibility.PUBLIC)
+        val key = UUID.randomUUID()
+
+        jdbc.update(
+            "UPDATE bunch_memberships SET role = 'CO_OWNER' WHERE bunch_id = ? AND member_id = ?",
+            f.bunchId,
+            f.participant.memberId
+        )
+        validatePublish(f.participant, f.bunchId, id, request, key).andExpect(status().isNoContent)
+        jdbc.update(
+            "UPDATE bunch_memberships SET role = 'MEMBER' WHERE bunch_id = ? AND member_id = ?",
+            f.bunchId,
+            f.participant.memberId
+        )
+
+        publishRequest(f.participant, f.bunchId, id, key, request).expectError(ErrorCode.FORBIDDEN)
+        assertThat(detail(f.owner, f.bunchId, id).path("status").asText()).isEqualTo(BundleStatus.DRAFT.name)
+    }
+
+    @Test
+    fun `only the winning preparation can replay when different snapshots publish concurrently`() {
+        val f = fixture(photoCount = 1)
+        val id = readyDraft(f)
+        val request = PublishBundleRequest(visibility = Visibility.PUBLIC)
+        val keys = listOf(UUID.randomUUID(), UUID.randomUUID())
+        val titles = listOf("초안 제목", "다른 업로드 제목")
+
+        validatePublish(f.owner, f.bunchId, id, request, keys.first()).andExpect(status().isNoContent)
+        titleRequest(f.owner, f.bunchId, id, titles.last(), 1).andExpect(status().isOk)
+        validatePublish(f.owner, f.bunchId, id, request, keys.last()).andExpect(status().isNoContent)
+
+        val results = concurrently(keys.map { key ->
+            { publishRequest(f.owner, f.bunchId, id, key, request).andReturn() }
+        }).map { it.getOrThrow() }
+        assertThat(results.map { it.response.status })
+            .containsExactlyInAnyOrder(HttpStatus.OK.value(), HttpStatus.CONFLICT.value())
+        val winner = results.indexOfFirst { it.response.status == HttpStatus.OK.value() }
+        val loser = results.indexOfFirst { it.response.status == HttpStatus.CONFLICT.value() }
+        val published = results[winner].data()
+        assertThat(published.path("title").asText()).isEqualTo(titles[winner])
+        assertThat(mapper.readTree(results[loser].response.contentAsString).at("/error/code").asText())
+            .isEqualTo(ErrorCode.BUNDLE_STATE_CONFLICT.code)
+
+        val retry = publishRequest(f.owner, f.bunchId, id, keys[winner], request)
+            .andExpect(status().isOk).andReturn().data()
+        assertThat(retry.path("revision")).isEqualTo(published.path("revision"))
+        publishRequest(f.owner, f.bunchId, id, keys[loser], request).expectError(ErrorCode.BUNDLE_STATE_CONFLICT)
+    }
+
+    @Test
+    fun `publish restores prepared photo order picks date and locations after later changes`() {
+        val f = fixture(photoCount = 3)
+        val id = readyDraft(f)
+        val bundlePath = bundlePath(f.bunchId, id)
+        val originalDate = LocalDate.of(2024, 2, 1)
+
+        fun changePhotos(request: BundlePhotoChangesRequest): JsonNode = mvc.perform(
+            post("$bundlePath/photos/changes")
+                .header(HttpHeaders.AUTHORIZATION, bearer(f.owner))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsBytes(request))
+        ).andExpect(status().isOk).andReturn().data()
+
+        fun savePick(photoRowId: Long, picked: Boolean, version: Long): JsonNode = mvc.perform(
+            put("$bundlePath/photos/$photoRowId/pick")
+                .header(HttpHeaders.AUTHORIZATION, bearer(f.owner))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsBytes(BundlePhotoPickRequest(picked, version)))
+        ).andExpect(status().isOk).andReturn().data()
+
+        fun saveLocation(externalId: String, version: Long) {
+            val input = BundleLocationInput("kakao", externalId, "가게 $externalId", "주소 $externalId", 0)
+            mvc.perform(
+                put("$bundlePath/locations")
+                    .header(HttpHeaders.AUTHORIZATION, bearer(f.owner))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(mapper.writeValueAsBytes(BundleLocationsRequest(listOf(input), version)))
+            ).andExpect(status().isOk)
+        }
+
+        val withTwoPhotos = changePhotos(
+            BundlePhotoChangesRequest(addPhotoIds = listOf(f.photoIds[1]), mode = BundleStatus.DRAFT)
+        )
+        val (removedRow, retainedRow) = withTwoPhotos.path("photos").map { it.path("id").asLong() }
+        savePick(removedRow, true, 0)
+        val retainedPick = savePick(retainedRow, true, 0)
+        dateRequest(f.owner, f.bunchId, id, originalDate, 0).andExpect(status().isOk)
+        saveLocation("original", 0)
+
+        val key = UUID.randomUUID()
+        val request = PublishBundleRequest(visibility = Visibility.PUBLIC)
+        validatePublish(f.owner, f.bunchId, id, request, key).andExpect(status().isNoContent)
+        savePick(retainedRow, false, retainedPick.path("version").asLong())
+        changePhotos(
+            BundlePhotoChangesRequest(
+                addPhotoIds = listOf(f.photoIds[2]),
+                removeBundlePhotoIds = listOf(removedRow),
+                mode = BundleStatus.DRAFT
+            )
+        )
+        dateRequest(f.owner, f.bunchId, id, originalDate.plusDays(1), 1).andExpect(status().isOk)
+        saveLocation("late", 1)
+
+        publishRequest(f.owner, f.bunchId, id, key, request)
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.photos.length()").value(2))
+            .andExpect(jsonPath("$.data.photos[0].photoId").value(f.photoIds[0]))
+            .andExpect(jsonPath("$.data.photos[0].picks.pickedByMe").value(true))
+            .andExpect(jsonPath("$.data.photos[1].photoId").value(f.photoIds[1]))
+            .andExpect(jsonPath("$.data.photos[1].id").value(retainedRow))
+            .andExpect(jsonPath("$.data.photos[1].picks.pickedByMe").value(true))
+            .andExpect(jsonPath("$.data.date").value(originalDate.toString()))
+            .andExpect(jsonPath("$.data.locations.length()").value(1))
+            .andExpect(jsonPath("$.data.locations[0].externalId").value("original"))
     }
 
     @Test
@@ -664,7 +845,7 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
     }
 
     private fun readyDraft(f: Fixture): Long {
-        val id = createDraft(f.owner, f.bunchId, f.photoIds.single()).path("id").asLong()
+        val id = createDraft(f.owner, f.bunchId, f.photoIds.first()).path("id").asLong()
         titleRequest(f.owner, f.bunchId, id, "초안 제목", 0).andExpect(status().isOk)
         commentRequest(f.owner, f.bunchId, id, "생성자 코멘트", 0).andExpect(status().isOk)
         commentRequest(f.participant, f.bunchId, id, "참여자 코멘트", 0).andExpect(status().isOk)
@@ -675,12 +856,21 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
         auth: Auth,
         bunchId: Long,
         bundleId: Long,
-        request: PublishBundleRequest = PublishBundleRequest()
+        request: PublishBundleRequest = PublishBundleRequest(),
+        key: UUID = UUID.randomUUID()
     ): ResultActions = mvc.perform(
         post("${bundlePath(bunchId, bundleId)}/publish/validate")
             .header(HttpHeaders.AUTHORIZATION, bearer(auth))
+            .header("Idempotency-Key", key.toString())
             .contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsBytes(request))
+    )
+
+    private fun preparedSnapshot(bundleId: Long, key: UUID): String? = jdbc.queryForObject(
+        "SELECT snapshot::text FROM bundle_publish_preparations WHERE bundle_id = ? AND request_key = ?",
+        String::class.java,
+        bundleId,
+        key
     )
 
     private fun publishRequest(
