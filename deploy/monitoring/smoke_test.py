@@ -294,7 +294,7 @@ def main():
             postgres_ds = grafana("/api/datasources/uid/postgres")
             require(postgres_ds["readOnly"] is True, "Postgres datasource must be read-only provisioned")
             require(postgres_ds.get("jsonData", {}).get("database") == "bunch", "Postgres database differs")
-            for uid in ("bunch", "bunch-product"):
+            for uid in ("bunch", "bunch-product", "bunch-http", "bunch-runtime"):
                 require(grafana("/api/dashboards/uid/" + uid)["dashboard"]["uid"] == uid,
                         "Dashboard missing: " + uid)
             print("PASS loaded production rules, contacts, policies, datasources and dashboards", flush=True)
