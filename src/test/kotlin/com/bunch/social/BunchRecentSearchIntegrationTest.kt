@@ -5,21 +5,29 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
 import com.bunch.social.application.BunchRecentSearchService
+import com.bunch.social.application.BunchSocialAccessService
+import com.bunch.social.application.FeedAccessService
 import com.bunch.social.application.BunchSocialService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyCollection
+import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.doReturn
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpHeaders
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -42,6 +50,12 @@ class BunchRecentSearchIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var sessions: RefreshTokenRepository
+
+    @MockitoSpyBean
+    private lateinit var socialAccess: BunchSocialAccessService
+
+    @MockitoSpyBean
+    private lateinit var feedAccess: FeedAccessService
 
     // A suspension record stays when its bunch is deleted, so the shared cleanup does not remove it.
     @AfterEach
@@ -331,6 +345,84 @@ class BunchRecentSearchIntegrationTest : BunchIntegrationSupport() {
             assertThat(recent.list(viewer).items).hasSize(10)
             recent.deleteAll(viewer)
         }
+    }
+
+    @Test
+    fun `the current bunch is decided once so a switch in between does not change whose blocks apply`() {
+        val viewer = member()
+        val first = create(viewer, "First").id
+        val second = create(viewer, "Second").id
+        val target = other("target")
+        jdbc.update("UPDATE bunch_memberships SET last_used_at = now() - interval '1 hour' WHERE bunch_id = ?", second)
+        recent.save(viewer, target)
+        val inFirst = socialAccess.current(viewer)!!
+        jdbc.update("UPDATE bunch_memberships SET last_used_at = now() + interval '1 hour' WHERE bunch_id = ?", second)
+        val inSecond = socialAccess.current(viewer)!!
+        // Only the second bunch blocks the target. The first call finds the first bunch, any later one the second.
+        block(second, target, viewer)
+        doReturn(inFirst, inSecond).`when`(socialAccess).current(viewer)
+
+        assertThat(recent.list(viewer).items.map { it.bunch.id }).containsExactly(target)
+        assertThat(first).isEqualTo(inFirst.bunch.id)
+    }
+
+    @Test
+    fun `saving is judged for the bunch it is kept for even when the current bunch switches in between`() {
+        val viewer = member()
+        val first = create(viewer, "First").id
+        val second = create(viewer, "Second").id
+        val target = other("target")
+        jdbc.update("UPDATE bunch_memberships SET last_used_at = now() - interval '1 hour' WHERE bunch_id = ?", second)
+        val inFirst = socialAccess.current(viewer)!!
+        jdbc.update("UPDATE bunch_memberships SET last_used_at = now() + interval '1 hour' WHERE bunch_id = ?", second)
+        val inSecond = socialAccess.current(viewer)!!
+        block(second, target, viewer)
+        doReturn(inFirst, inSecond).`when`(socialAccess).current(viewer)
+
+        recent.save(viewer, target)
+
+        assertThat(count("bunch_recent_searches WHERE bunch_id = $first AND target_bunch_id = $target")).isEqualTo(1)
+        assertThat(count("bunch_recent_searches WHERE bunch_id = $second")).isZero()
+    }
+
+    @Test
+    fun `a bunch deleted while the list is built is left out and the rest is still given`() {
+        val viewer = member()
+        create(viewer, "Mine")
+        val kept = other("kept")
+        val gone = other("gone")
+        recent.save(viewer, kept)
+        recent.save(viewer, gone)
+        // The bunch is found visible and is deleted before its card is read.
+        doAnswer {
+            val visible = it.callRealMethod()
+            deleteFromOtherConnection(gone)
+            visible
+        }.`when`(feedAccess).visibleBunchIdsForBunch(anyLong(), anyCollection())
+
+        assertThat(recent.list(viewer).items.map { it.bunch.id }).containsExactly(kept)
+    }
+
+    @Test
+    fun `removing the records of a member keeps those of other members`() {
+        val viewer = member()
+        val guest = member()
+        create(viewer, "Mine")
+        create(guest, "Theirs")
+        val target = other("target")
+        recent.save(viewer, target)
+        recent.save(guest, target)
+
+        recent.removeAllOf(viewer)
+
+        assertThat(count("bunch_recent_searches WHERE member_id = $viewer")).isZero()
+        assertThat(count("bunch_recent_searches WHERE member_id = $guest")).isEqualTo(1)
+    }
+
+    // The service reads in a read-only transaction of this thread, so another connection deletes, as a request would.
+    private fun deleteFromOtherConnection(bunchId: Long) {
+        val delete = CompletableFuture.runAsync { jdbc.update("DELETE FROM bunches WHERE id = ?", bunchId) }
+        delete.get(10, TimeUnit.SECONDS)
     }
 
     private fun block(blocker: Long, blocked: Long, memberId: Long) {

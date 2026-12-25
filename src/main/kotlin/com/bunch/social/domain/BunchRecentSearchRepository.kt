@@ -47,6 +47,11 @@ interface BunchRecentSearchRepository : Repository<Bunch, Long> {
         nativeQuery = true)
     fun deleteAll(memberId: Long, bunchId: Long): Int
 
+    // Every bunch of the member, for a withdrawal.
+    @Modifying
+    @Query(value = "DELETE FROM bunch_recent_searches WHERE member_id = :memberId", nativeQuery = true)
+    fun deleteAllOfMember(memberId: Long): Int
+
     @Query("""select suspension.bunchId from BunchSuspension suspension
         where suspension.bunchId in :bunchIds and suspension.releasedAt is null
         and (suspension.endsAt is null or suspension.endsAt > :now)""")
