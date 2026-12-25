@@ -395,7 +395,7 @@ class SocialCommentIntegrationTest : BunchIntegrationSupport() {
         val reply = write(actor, bundle.id, root.id)
         val event = socialNotifications().single()
         assertThat(event.recipientMemberId).isEqualTo(owner)
-        assertThat(event.title).isEqualTo("내 댓글에 답글이 달렸어요")
+        assertThat(event.title).endsWith("님이 내 댓글에 답글을 남겼어요")
         assertThat(event.dedupeKey).isEqualTo("SOCIAL_COMMENT_CREATED:${reply.id}")
         assertThat(event.target.bunchId).isEqualTo(target)
         assertThat(event.target.targetBunchId).isEqualTo(target)

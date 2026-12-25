@@ -4,14 +4,16 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-IMAGE = "ghcr.io/kusitms-34th-bunch/bunch_server:latest"
+IMAGE = "ghcr.io/team-bunch/bunch_server:latest"
 SCRIPT = ROOT / '.github/scripts/deploy_blue_green.sh'
 RUNTIME_FILES = (
     'deploy/blue-green/deploy.py',
@@ -23,10 +25,23 @@ RUNTIME_FILES = (
 )
 
 
+def workflow_text():
+    return (ROOT / '.github/workflows/ci.yml').read_text()
+
+
+def workflow_job(name):
+    workflow = workflow_text()
+    marker = f'\n  {name}:\n'
+    if marker not in workflow:
+        raise AssertionError(f'Missing job {name!r}')
+    after = workflow.split(marker, 1)[1]
+    match = re.search(r'(?m)^  [a-zA-Z0-9_-]+:\n', after)
+    return after[:match.start()] if match else after
+
+
 def workflow_step(containing):
     """Find a step by executable/id rather than its editable display name."""
-    workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-    matches = [step for step in re.split(r'(?m)^      - ', workflow)[1:]
+    matches = [step for step in re.split(r'(?m)^      - ', workflow_text())[1:]
                if containing in step]
     if len(matches) != 1:
         raise AssertionError(f'Expected one step containing {containing!r}, got {len(matches)}')
@@ -45,6 +60,48 @@ def workflow_field(step, name):
             break
         lines.append(line.strip())
     return '\n'.join(lines)
+
+
+class ParallelBuildTest(unittest.TestCase):
+    def test_build_waits_for_both_checks_and_propagates_failures(self):
+        step = workflow_step('./gradlew build')
+        self.assertIn("needs.changes.result != 'success' || needs.changes.outputs.monitoring != 'false'", step)
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        for monitoring, gradle, grafana, blue_green in (
+                ('false', 0, 1, 0), ('true', 0, 0, 0), ('true', 1, 0, 0),
+                ('true', 0, 1, 0), ('false', 0, 0, 1), ('true', 1, 0, 1)):
+            with self.subTest(case=(monitoring, gradle, grafana, blue_green)), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                # Each side must observe the other starting before it can finish.
+                for name, code in [('gradle', gradle), ('monitoring', grafana), ('blue-green', blue_green)]:
+                    if name == 'gradle':
+                        stub = root / 'gradlew'
+                        here, other = 'gradle', 'smoke'
+                    else:
+                        stub = root / 'deploy' / name / 'smoke_test.py'
+                        stub.parent.mkdir(parents=True)
+                        here, other = 'smoke', 'gradle'
+                    stub.write_text(textwrap.dedent(f"""\
+                        #!/usr/bin/env python3
+                        from pathlib import Path
+                        import time
+                        Path('{here}-start').touch()
+                        deadline = time.monotonic() + 3
+                        while not Path('{other}-start').exists():
+                            if time.monotonic() > deadline:
+                                raise SystemExit(124)
+                            time.sleep(0.02)
+                        Path('{name}').touch()
+                        raise SystemExit({code})
+                    """))
+                    stub.chmod(0o755)
+                result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root,
+                                        env=dict(os.environ, CHECK_MONITORING=monitoring),
+                                        capture_output=True, text=True, timeout=10)
+                self.assertTrue((root / 'gradle').exists(), result.stderr)
+                self.assertEqual((root / 'monitoring').exists(), monitoring == 'true')
+                self.assertEqual((root / 'blue-green').exists(), not (monitoring == 'true' and grafana))
+                self.assertEqual(result.returncode, gradle or (monitoring == 'true' and grafana) or blue_green)
 
 
 class LatestImageTest(unittest.TestCase):
@@ -86,22 +143,45 @@ class LatestImageTest(unittest.TestCase):
                     self.assertIn(result.returncode, (0, 1), result.stderr)
                     self.assertEqual(expected, result.returncode == 0, condition)
 
-    def test_failed_or_skipped_publish_does_not_trigger_server_deployment(self):
-        step = workflow_step('bash .github/scripts/deploy_blue_green.sh')
-        self.assertIn("if: steps.publish.outcome == 'success'", step)
-        self.assertNotIn('outputs.digest', step)
+    def test_deploy_job_runs_in_environment_with_tailscale_ssh_and_least_privilege(self):
+        build_job = workflow_job('build')
+        self.assertIn("published: ${{ steps.publish.outcome == 'success' }}", build_job)
+        self.assertNotIn('deploy_blue_green.sh', build_job)
+        self.assertIn('bash deploy/validate_compose.sh', build_job)
 
-    def test_server_deployment_uses_published_sha_and_existing_ssh_secrets(self):
-        step = workflow_step('bash .github/scripts/deploy_blue_green.sh')
-        self.assertIn('APP_IMAGE: ' + IMAGE.removesuffix('latest') + '${{ github.sha }}', step)
-        for name in ('SSH_HOST', 'SSH_USER', 'SSH_PASSWORD'):
-            self.assertIn(name + ': ${{ secrets.' + name + ' }}', step)
-        self.assertIn('bash .github/scripts/deploy_blue_green.sh', step)
+        deploy_job = workflow_job('deploy')
+        self.assertIn('needs: [changes, build]', deploy_job)
+        self.assertIn("needs.build.outputs.published == 'true'", deploy_job)
+        self.assertIn("github.event_name == 'push'", deploy_job)
+        self.assertIn("github.ref == 'refs/heads/dev'", deploy_job)
+        self.assertIn("github.ref == 'refs/heads/main'", deploy_job)
+        self.assertIn('contents: read', deploy_job)
+        self.assertIn('packages: read', deploy_job)
+        self.assertNotIn('packages: write', deploy_job)
+        self.assertIn("name: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}", deploy_job)
+
+        ts_step = workflow_step('uses: tailscale/github-action@v4')
+        self.assertIn('oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}', ts_step)
+        self.assertIn('oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}', ts_step)
+        self.assertIn("tags: ${{ github.ref == 'refs/heads/main' && 'tag:bunch-ci-prod' || 'tag:bunch-ci-dev' }}", ts_step)
+        self.assertIn('ping: ${{ secrets.SSH_HOST }}', ts_step)
+
+        deploy_step = workflow_step('bash .github/scripts/deploy_blue_green.sh')
+        self.assertIn('APP_IMAGE: ' + IMAGE.removesuffix('latest') + '${{ github.sha }}', deploy_step)
+        for name in ('SSH_HOST', 'SSH_USER', 'SSH_PRIVATE_KEY', 'SSH_KNOWN_HOSTS'):
+            self.assertIn(name + ': ${{ secrets.' + name + ' }}', deploy_step)
+        self.assertIn("SSH_PORT: ${{ vars.SSH_PORT || '22' }}", deploy_step)
         self.assertIn("docker pull '$APP_IMAGE'", SCRIPT.read_text())
         self.assertNotIn('docker image inspect', SCRIPT.read_text())
 
+    def test_password_auth_and_accept_new_are_completely_removed(self):
+        for content in (workflow_text(), SCRIPT.read_text()):
+            self.assertNotIn('sshpass', content)
+            self.assertNotIn('SSH_PASSWORD', content)
+            self.assertNotIn('accept-new', content)
+
     def test_build_includes_deployment_only_changes(self):
-        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        workflow = workflow_text()
         build = workflow.split('\n  build:\n', 1)[1].split('\n    runs-on:', 1)[0]
         self.assertIn("needs.changes.outputs.deployment != 'false'", build)
         self.assertIn('deployment: ${{ steps.paths.outputs.deployment }}', workflow)
@@ -168,6 +248,12 @@ class ChangeDetectionTest(unittest.TestCase):
             (['deploy/blue-green/monitoring.compose.yaml'], dict(all_false, deployment='true')),
             (['deploy/blue-green/nginx/nginx.conf'], dict(all_false, deployment='true')),
             (['deploy/blue-green/test_deploy.py'], dict(all_false, deployment='true')),
+            (['deploy/db/compose.yaml'], dict(all_false, deployment='true')),
+            (['deploy/db/.env.example'], dict(all_false, deployment='true')),
+            (['deploy/db/pg_hba.conf.example'], dict(all_false, deployment='true')),
+            (['deploy/dev/compose.yaml'], dict(all_false, deployment='true')),
+            (['deploy/dev/.env.example'], dict(all_false, deployment='true')),
+            (['deploy/validate_compose.sh'], dict(all_false, deployment='true')),
             (['.github/scripts/deploy_blue_green.sh'], dict(all_false, deployment='true')),
             (['.github/scripts/tests/test_deploy_image.py'], dict(all_false, deployment='true')),
             (['src/main/kotlin/com/bunch/Example.kt'], dict(all_false, app='true')),
@@ -203,6 +289,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -216,28 +303,52 @@ def record(event, **details):
     with open(os.environ['EVENT_LOG'], 'a') as stream:
         stream.write(json.dumps({'event': event, **details}) + '\n')
 
+def assert_ssh_auth_options(argv):
+    assert '-i' in argv, argv
+    key_path = Path(argv[argv.index('-i') + 1])
+    assert key_path.is_file(), key_path
+    assert stat.S_IMODE(key_path.stat().st_mode) == 0o600, oct(key_path.stat().st_mode)
+    key_text = key_path.read_text()
+    assert key_text.endswith('\n'), key_text
+    assert key_text == os.environ['SSH_PRIVATE_KEY'].rstrip('\n') + '\n'
+
+    options = [argv[i + 1] for i, token in enumerate(argv) if token == '-o' and i + 1 < len(argv)]
+    for required in (
+        'IdentitiesOnly=yes',
+        'BatchMode=yes',
+        'PasswordAuthentication=no',
+        'KbdInteractiveAuthentication=no',
+        'StrictHostKeyChecking=yes',
+        'ConnectTimeout=15',
+    ):
+        assert required in options, options
+    known_hosts_opt = next((opt for opt in options if opt.startswith('UserKnownHostsFile=')), None)
+    assert known_hosts_opt is not None, options
+    known_hosts_path = Path(known_hosts_opt.split('=', 1)[1])
+    assert known_hosts_path.is_file(), known_hosts_path
+    assert known_hosts_path.read_text() == os.environ['SSH_KNOWN_HOSTS'].rstrip('\n') + '\n'
+
 if name == 'git':
     assert args[:1] == ['archive'], args
     os.execv(os.environ['REAL_GIT'],
              [os.environ['REAL_GIT'], '-C', os.environ['FIXTURE_REPO'], *args])
-elif name == 'sshpass':
-    assert args[:2] == ['-d', '3'], args
-    assert os.read(3, 4096).strip() == b'fixture-ssh-password'
-    assert args[2] in ('ssh', 'scp'), args
-    os.execvp(args[2], args[2:])
 elif name == 'scp':
+    assert_ssh_auth_options(args)
+    assert args[args.index('-P') + 1] == os.environ['SSH_PORT'], args
     record('upload')
     if failure == 'upload':
         sys.exit(31)
     source, destination = args[-2:]
-    assert destination.startswith('fixture@fixture.invalid:'), destination
+    assert destination.startswith('fixture@100.64.0.10:'), destination
     with tarfile.open(source) as archive:
         members = archive.getnames()
         files = {member.name for member in archive.getmembers() if not member.isdir()}
         assert files == set(json.loads(os.environ['RUNTIME_CONTENTS'])), members
     shutil.copyfile(source, home / destination.split(':', 1)[1])
 elif name == 'ssh':
-    assert args[-2] == 'fixture@fixture.invalid', args
+    assert_ssh_auth_options(args)
+    assert args[args.index('-p') + 1] == os.environ['SSH_PORT'], args
+    assert args[-2] == 'fixture@100.64.0.10', args
     record('ssh')
     env = dict(os.environ, HOME=str(home))
     result = subprocess.run([os.environ['REAL_BASH'], '-c', args[-1]], env=env)
@@ -253,7 +364,7 @@ elif name == 'docker':
             sys.exit(32)
         (config / 'config.json').write_text('fixture authenticated session')
     elif args[:1] == ['pull']:
-        expected_image = 'ghcr.io/kusitms-34th-bunch/bunch_server:' + os.environ['GITHUB_SHA']
+        expected_image = 'ghcr.io/team-bunch/bunch_server:' + os.environ['GITHUB_SHA']
         assert args == ['pull', expected_image], args
         assert (config / 'config.json').read_text() == 'fixture authenticated session'
         record('pull', config=str(config))
@@ -331,7 +442,7 @@ class DeploymentHandoffTest(unittest.TestCase):
 
         commands = self.directory / 'bin'
         commands.mkdir()
-        for name in ('git', 'sshpass', 'scp', 'ssh', 'docker', 'python3'):
+        for name in ('git', 'scp', 'ssh', 'docker', 'python3'):
             command = commands / name
             command.write_text(f'#!{sys.executable}\n' + textwrap.dedent(FAKE_COMMAND))
             command.chmod(0o755)
@@ -341,8 +452,10 @@ class DeploymentHandoffTest(unittest.TestCase):
                         RUNTIME_CONTENTS=json.dumps(self.contents),
                         REAL_GIT=real_git, REAL_BASH=shutil.which('bash'),
                         APP_IMAGE=IMAGE.removesuffix('latest') + sha,
-                        GITHUB_REF_NAME='main', SSH_HOST='fixture.invalid', SSH_USER='fixture',
-                        SSH_PASSWORD='fixture-ssh-password', SSH_PORT='2222',
+                        GITHUB_REF_NAME='main', SSH_HOST='100.64.0.10', SSH_USER='fixture',
+                        SSH_PRIVATE_KEY='-----BEGIN OPENSSH PRIVATE KEY-----\nfixture-private-key-body\n-----END OPENSSH PRIVATE KEY-----',
+                        SSH_KNOWN_HOSTS='100.64.0.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureHostKey',
+                        SSH_PORT='2222',
                         GITHUB_TOKEN='fixture-ghcr-token', GITHUB_ACTOR='fixture-bot',
                         GITHUB_SHA=sha, GITHUB_RUN_ID='12345', GITHUB_RUN_ATTEMPT='2',
                         FAIL_STAGE='')
@@ -363,7 +476,7 @@ class DeploymentHandoffTest(unittest.TestCase):
                                 text=True, capture_output=True, timeout=20)
         events = ([json.loads(line) for line in self.log.read_text().splitlines()]
                   if self.log.exists() else [])
-        # Failure paths must remove both uploaded archives and Docker credentials.
+        # Failure paths must remove temporary key/known_hosts, uploaded archives and Docker credentials.
         self.assertEqual([], list(self.tmp.iterdir()), result.stderr)
         self.assertEqual([], list(self.remote.glob('.bunch-blue-green-*.tar.gz')))
         self.assertEqual(self.original_server_files, self.server_files())
@@ -371,7 +484,7 @@ class DeploymentHandoffTest(unittest.TestCase):
             if 'config' in event:
                 self.assertFalse(Path(event['config']).exists())
         self.assertNotIn(self.env['GITHUB_TOKEN'], result.stdout + result.stderr)
-        self.assertNotIn(self.env['SSH_PASSWORD'], result.stdout + result.stderr)
+        self.assertNotIn('fixture-private-key-body', result.stdout + result.stderr)
         return result, events
 
     def test_main_deploys_committed_sha_after_pull_and_preserves_dev(self):
@@ -404,6 +517,30 @@ class DeploymentHandoffTest(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual([], events)
                 self.assertFalse((self.remote / 'bunch-deploy').exists())
+
+    def test_invalid_ssh_inputs_are_rejected_before_upload(self):
+        invalid_cases = [
+            ('SSH_HOST', '-oProxyCommand=bad'),
+            ('SSH_HOST', 'host with space'),
+            ('SSH_USER', 'user name'),
+            ('SSH_USER', '-bad'),
+            ('SSH_PORT', '0'),
+            ('SSH_PORT', '70000'),
+            ('SSH_PORT', 'abc'),
+            ('SSH_PRIVATE_KEY', '   \n\t '),
+            ('SSH_KNOWN_HOSTS', '   \n '),
+        ]
+        for key, value in invalid_cases:
+            with self.subTest(key=key, value=value):
+                original = self.env[key]
+                try:
+                    self.env[key] = value
+                    result, events = self.run_handoff()
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertEqual([], events)
+                    self.assertFalse((self.remote / 'bunch-deploy').exists())
+                finally:
+                    self.env[key] = original
 
     def test_image_not_matching_commit_is_rejected_before_upload(self):
         for tag in ('latest', '0' * 40):

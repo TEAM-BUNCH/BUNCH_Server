@@ -102,6 +102,8 @@ class BunchSuspensionInterceptor(
             "GET $BUNCH/memberships",
             "GET $BUNCH/published-bundles",
             "GET $BUNCH/published-bundles/{}",
+            // A tap on the suspension push switches to the bunch before showing it (5.12.2).
+            "PUT $BUNCH/last-used",
             "POST $BUNCH/leave",
             "POST $BUNCH/owner-transfer",
             "POST $BUNCH/deletion",
@@ -125,6 +127,8 @@ class BunchSuspensionInterceptor(
             "PUT /api/v1/bundles/{}/locations/{}/pin",
             "DELETE /api/v1/pinned-places/{}",
             "PUT /api/v1/feed/advertisements/{}/pin",
+            "PUT /api/v1/feed/advertisements/{}/like",
+            "DELETE /api/v1/feed/advertisements/{}/like",
             "PUT /api/v1/feed/advertisements/{}/hide"
         )
     }

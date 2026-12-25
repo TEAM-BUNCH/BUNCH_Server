@@ -8,7 +8,7 @@
   경로는 `Cloudflare Tunnel → nginx:8080 → 활성 앱:8080`이다. 개발·운영은 각 Compose 프로젝트의 별도 Nginx를 사용한다.
 - 기존 서버 Compose·`.env`·프로젝트 이름·DB·Redis·볼륨·사전·도메인을 유지한다.
   이미지 선택은 실행 명령에만 적용하며 환경 파일에 기록하지 않는다.
-- 기본 이미지는 `ghcr.io/kusitms-34th-bunch/bunch_server:latest`다.
+- 기본 이미지는 `ghcr.io/team-bunch/bunch_server:latest`다.
   dev/main CI는 검증한 이미지를 latest와 전체 커밋 SHA 태그로 함께 게시한다.
   CI는 해당 실행의 GITHUB_SHA 이미지로 고정해 브랜치 간 latest 갱신 경합을 피한다. 수동 deploy는 기본 latest를 사용한다.
 - Docker HEALTHCHECK는 내부 관리 health를 15초마다 검사한다. 시작 유예 60초, timeout 5초,
@@ -18,12 +18,19 @@
 
 ## CI와 최초 도입
 
-- 앱 이미지 빌드 입력이 바뀐 dev/main push는 이미지를 게시하고 각각 개발 `~/dev`·운영 `~/prod`를 전환한다.
-  공통 CI·기본 Compose·환경 예제 변경도 이미지 빌드 대상으로 본다.
+- 앱 이미지 빌드 입력이 바뀐 dev/main push는 `build` 잡에서 검증 후 이미지를 게시하고,
+  별도 `deploy` 잡이 브랜치에 맞는 GitHub Environment(`dev` / `prod`)에서 실행되어 각각
+  개발 `~/dev`(홈서버)·운영 `~/prod`(운영 앱 서버)를 전환한다.
+  공통 CI·기본 Compose·환경 예제 변경도 이미지 빌드 대상으로 보며, 분리된 서버 템플릿
+  (`deploy/compose.yaml`, `deploy/db/`, `deploy/dev/`)은 CI에서 `deploy/validate_compose.sh`로 검증한다.
   배포 코드·테스트만 바뀌면 검증만 수행하며 다음 앱 릴리스에서 실행 파일을 전송한다.
   문서만 바뀌면 게시·배포하지 않는다. 로컬 HTTP stub 검증과 별도로 두 브랜치 모두 해당 서버 앱을 실제 전환한다.
+- `deploy` 잡은 `tailscale/github-action@v4`로 환경별 ACL 태그(`tag:bunch-ci-dev` / `tag:bunch-ci-prod`)의
+  ephemeral 노드에 접속한 뒤 전용 `ed25519` SSH 키와 고정된 `known_hosts`
+  (`StrictHostKeyChecking=yes`, 비밀번호 인증·`accept-new` 미사용)로 대상 서버에 접속한다.
 - CI는 게시한 커밋의 아래 6개 파일만 archive로 전송해 커밋별 releases 경로에서 실행한다.
-  임시 GHCR 인증은 전송 후 pull·전환이 끝날 때까지 유지하고 종료 시 삭제한다.
+  임시 GHCR 인증은 전송 후 pull·전환이 끝날 때까지 유지하고 종료 시 삭제하며,
+  임시 SSH 키·`known_hosts`도 전송 종료 시 삭제한다.
 
   ```text
   deploy/blue-green/deploy.py

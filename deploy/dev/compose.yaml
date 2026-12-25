@@ -1,0 +1,81 @@
+name: bunch-dev
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+        fi
+        exec redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG
+          else
+            redis-cli ping | grep -qx PONG
+          fi
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: ${APP_IMAGE}
+    pull_policy: always
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    expose:
+      - "8081"
+    volumes:
+      - ${PROFANITY_DICTIONARY_MOUNT:-./profanity}:/app/profanity:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    logging: *logging
+    env_file: .env
+    command: ["tunnel", "--no-autoupdate", "run"]
+    depends_on:
+      app:
+        condition: service_started
+
+volumes:
+  pgdata:
+    name: bunch-dev-pgdata
+  redis_data:
+    name: bunch-dev-redis-data

@@ -94,6 +94,12 @@ open은 `{bunchId}` inbox 범위와 `{notificationId}` persisted inbox ID로 해
 목록 target은 현재 번치 소속을 확인하고, ROLE_PERMISSIONS는 별도 조회 API 없이 여는 static
 target이다.
 초안 target은 현재 DRAFT이고 참여 중인지, 번들 target은 현재 공개 상태인지 다시 확인한다.
+초안 target의 번들이 그 사이 발행됐고 번치 소속 회원이 볼 수 있으면(5.12.2), `available:true`와 원래 `target`에
+`publishedDraft: {bundleId, publisherNickname}`를 더해 반환한다. 앱은 이 값이 있으면 편집 대신 「번들이 업로드됐어요」
+안내 뒤 번들 상세로 보낸다. 그 밖의 응답에는 `publishedDraft` 필드가 없다. 삭제·숨김·권한 없음은 그대로 `available:false`다.
+여기서 숨김은 관리자가 숨긴 번들(`hiddenAt`)이다. 피드의 공통 접근은 번들 소유 번치에게는 숨긴 번들도 읽게 하지만,
+알림 open과 푸시 전송은 소유 번치 멤버에게도 `available:false`로 막는다. 초안 알림, `BUNDLE`, `BUNDLE_COMMENTS`가 같다.
+숨김을 풀면(`hiddenAt` 해제) 다시 열린다. 전역 숨김 행(`feed_content_hides`)은 위의 재검사 규칙을 따른다.
 `BUNDLE`·`BUNDLE_COMMENTS` 발행 알림의 open은 대상 번들 소유 번치에 대해 수신 회원의
 활성 미확인 AccessNotice를 먼저 확인한다. 소유 번치는 `target.targetBunchId ?? target.bunchId`로
 결정한다. 해당 notice가 있으면

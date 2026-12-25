@@ -72,8 +72,10 @@ Cloudinary 원본 삭제와 계정 해지는 이전 성공을 확인한 뒤 별�
 - 신규 업로드는 모두 WebP(`Content-Type: image/webp`)로 저장하며, 앱의 업로드 입력 형식(사진·프로필 JPEG, 스팟 JPEG/PNG)과 중복 판별 SHA-256·`ImageFingerprint`·`ImageQuality`는 업로드 원문 기준으로 유지한다.
 - Object key 규칙:
   - 사진: `photos/<UUID>/original.webp`(EXIF 방향 반영·메타데이터 제거·원본 해상도·WebP 품질 90)와 `photos/<UUID>/thumbnail.webp`(긴 변 최대 1080px fit·WebP 품질 85)
+  - 임시 업로드 staging: `staging/photos/<UUID>.jpg`(Presigned PUT 전용, 백그라운드 변환 완료 또는 실패 시 서버가 삭제)
   - 프로필: `profiles/<UUID>/profile.webp`(정사각형·메타데이터 제거·WebP 품질 85)
   - 스팟: `spots/<UUID>/photo.webp`(EXIF 방향 반영·투명 배경 흰색 처리·WebP 품질 85)
+- **운영 R2 버킷 Lifecycle Rule (필수)**: 클라이언트가 `presign` 후 R2 PUT까지만 수행하고 `complete`를 호출하지 않고 이탈한 고아 파일을 정리하기 위해, `bunch-dev` 및 `bunch-prod` R2 버킷에 prefix `staging/` 대상 **24시간 후 객체 자동 만료(Expire objects after 1 day)** 규칙을 설정한다.
 - `ImageObjectKeys`와 `R2ObjectStorage`(put/sign/delete)는 `.webp`와 기존 `.jpg` object key를 모두 지원한다.
   기존 `/thumbnail.jpg` signed GET에만 `response-content-disposition=inline; filename="thumbnail-fit.jpg"`를 유지하고, `/thumbnail.webp`에는 추가하지 않는다.
 

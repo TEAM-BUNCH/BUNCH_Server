@@ -40,6 +40,7 @@ ID는 양의 정수, nullable 필드는 JSON null, 시각은 UTC ISO-8601이다.
 
 | 메서드·경로 | 입력 | data |
 | --- | --- | --- |
+| GET /search | `query,page,size` | 검색 결과 `{bunch,introduction,followState,followId,current}` 페이지 |
 | PUT /{viewerId}/following/{targetId} | 없음 | `{followState,followId}` |
 | DELETE /{viewerId}/following/{targetId} | 필수 query `followId` | `{followState,followId,cancelled}` |
 | GET /{viewerId}/follow-requests | `page,size` | `{id,bunch,requestedAt}` 페이지 |
@@ -183,6 +184,18 @@ V15(#48)·V16(#49)·V17(#25)·V18(추천 번들)·V19(이미지 비교값)의 �
   그 실제 호출부와 함께 공개 전환/수동 승인/취소/차단 경합·전체 롤백을 검증해야 한다.
 - #50의 실제 삭제 흐름에서는 FK 정리와 알림/job 보존 정책을 함께 통합 검증한다.
   이 브랜치의 CASCADE 테스트만으로 전체 삭제 흐름 완료로 보지 않는다.
+
+## 번치 이름 검색 (#331)
+
+`GET /api/v1/bunches/search?query=&page=0&size=20`. 명세 6.4.1·6.4.4~6.4.6을 따른다.
+
+- `query`는 앞뒤 공백을 지우고 NFC로 맞춘 뒤 1~12자다. 공백만 있거나 12자를 넘으면 400이다. `size`는 1~50이다.
+- 이름에 검색어가 들어간 번치를 찾는다. 영문 대소문자를 구분하지 않고 `%`·`_`는 글자 그대로 찾는다.
+- 순서: 이름이 같음 → 검색어로 시작 → 중간에 포함. 같은 단계는 승인된 팔로워가 많은 순, 같으면 번치 ID 순이다.
+- 공개·비공개 번치, 내가 속한 번치, 현재 번치를 포함한다. 소속 번치가 없어도 검색할 수 있다.
+- 삭제된 번치, 현재 번치와 차단 관계인 번치, 이용 제한 중인 번치, 운영에서 숨긴 번치는 제외한다.
+- `followState`·`followId`는 현재 번치 기준이다. 현재 번치의 줄은 `current=true`이며 버튼을 보여주지 않는다.
+- 결과가 없으면 `items`가 빈 배열이다. 팔로우·취소는 아래의 기존 API를 쓴다.
 
 ## 검증
 

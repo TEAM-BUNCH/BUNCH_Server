@@ -36,6 +36,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.multipart.MultipartFile
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Handles photo inspection, external R2 upload outside DB transactions, and duplicate-photo deduplication.
@@ -66,13 +67,7 @@ class PhotoUploadService(
         }
 
     fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult {
-        // Photo rejects a time without a date, which would otherwise surface as a server error.
-        if (command.capturedTime != null && command.capturedDate == null) fail(ErrorCode.INVALID_INPUT)
-        // The milliseconds are a part of the capture time, so they mean nothing without it.
-        if (command.capturedMillis != null && command.capturedTime == null) fail(ErrorCode.INVALID_INPUT)
-        if (command.originalFileHash != null && !Photo.isSha256Hex(command.originalFileHash)) {
-            fail(ErrorCode.INVALID_INPUT)
-        }
+        validateCommand(command)
         val hash = Sha256.hex(image.bytes)
         // Decoding the image takes a while, so it is read outside the transactions that hold the locks: before the
         // first one only when an original hash is to be checked against a stored photo, otherwise after it.
@@ -95,6 +90,112 @@ class PhotoUploadService(
         // Someone stored the same file while this one was uploading; the new copy is not used.
         if (result.kind != PhotoUploadKind.STORED) storage.delete(file.objectKey)
         return result
+    }
+
+    /**
+     * Checks command fields, bunch membership, and limits before issuing a presigned PUT URL, and
+     * short-circuits with MERGED/ALREADY_UPLOADED when an exact [fileHash] match already exists.
+     */
+    internal fun precheckAndTryJoinByFileHash(
+        command: PhotoUploadCommand,
+        fileHash: String?
+    ): PhotoUploadResult? {
+        validateCommand(command)
+        if (fileHash != null && !Photo.isSha256Hex(fileHash)) fail(ErrorCode.INVALID_INPUT)
+        return transaction.execute {
+            val locked = lockForUpload(command)
+            if (fileHash != null) {
+                photos.findByBunchIdAndFileHash(command.bunchId, fileHash)
+                    ?.let { return@execute joinUpload(locked, command, it) }
+            }
+            requireRoomForNewPhoto(command)
+            null
+        }
+    }
+
+    internal fun precheckAndTryJoinBatch(
+        memberId: Long,
+        bunchId: Long,
+        uploadBatchId: UUID,
+        now: Instant,
+        items: List<BatchPrecheckItem?>
+    ): List<BatchPrecheckDecision> = transaction.execute {
+        val locked = lockForUpload(memberId, bunchId, uploadBatchId)
+        val today = PhotoUploadLimits.startOfUploadDay(now)
+        var usedBunch = photos.countByBunchId(bunchId)
+        var usedDaily = uploaders.countByMemberInBunchSince(memberId, bunchId, today)
+        var usedBatch = uploaders.countByMemberIdAndUploadBatchId(memberId, uploadBatchId)
+
+        items.map { item ->
+            if (item == null || !isValidCommand(item.command)) {
+                return@map BatchPrecheckDecision.Failed(ErrorCode.INVALID_INPUT)
+            }
+            if (item.fileHash != null && !Photo.isSha256Hex(item.fileHash)) {
+                return@map BatchPrecheckDecision.Failed(ErrorCode.INVALID_INPUT)
+            }
+
+            if (item.fileHash != null) {
+                val existing = photos.findByBunchIdAndFileHash(bunchId, item.fileHash)
+                if (existing != null) {
+                    val alreadyUploaded = uploaders.existsByPhotoIdAndMemberId(existing.id, memberId)
+                    if (!alreadyUploaded) {
+                        memberLimitError(usedDaily, usedBatch)?.let {
+                            return@map BatchPrecheckDecision.Failed(it)
+                        }
+                    }
+                    val photo = photos.findAllLockedByIdInOrderByIdAsc(listOf(existing.id)).singleOrNull()
+                        ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
+                    fillJoinMetadata(item.command, photo.id)
+                    if (alreadyUploaded) {
+                        return@map BatchPrecheckDecision.Ready(photo.id, PhotoUploadKind.ALREADY_UPLOADED)
+                    }
+                    uploaders.save(
+                        PhotoUploader(photo = photo, member = locked.member, uploadBatchId = uploadBatchId)
+                    )
+                    locked.membership.recordActivity()
+                    events.publishEvent(PhotoChangedEvent(bunchId, photo.capturedDate, photoAdded = false))
+                    usedDaily += 1
+                    usedBatch += 1
+                    return@map BatchPrecheckDecision.Ready(photo.id, PhotoUploadKind.MERGED)
+                }
+            }
+
+            val limitError = newPhotoLimitError(usedBunch, usedDaily, usedBatch)
+            if (limitError != null) {
+                return@map BatchPrecheckDecision.Failed(limitError)
+            }
+            usedBunch += 1
+            usedDaily += 1
+            usedBatch += 1
+            BatchPrecheckDecision.Presign
+        }
+    }!!
+
+    private fun validateCommand(command: PhotoUploadCommand) {
+        if (!isValidCommand(command)) fail(ErrorCode.INVALID_INPUT)
+    }
+
+    private fun isValidCommand(command: PhotoUploadCommand): Boolean =
+        // Photo rejects a time without a date; milliseconds require a capture time.
+        (command.capturedTime == null || command.capturedDate != null) &&
+            (command.capturedMillis == null || command.capturedTime != null) &&
+            (command.originalFileHash == null || Photo.isSha256Hex(command.originalFileHash))
+
+    private fun newPhotoLimitError(usedBunch: Long, usedDaily: Long, usedBatch: Long): ErrorCode? =
+        if (usedBunch >= PhotoUploadLimits.MAX_PHOTOS_PER_BUNCH) {
+            ErrorCode.PHOTO_BUNCH_LIMIT_EXCEEDED
+        } else {
+            memberLimitError(usedDaily, usedBatch)
+        }
+
+    private fun memberLimitError(usedDaily: Long, usedBatch: Long): ErrorCode? = when {
+        usedDaily >= PhotoUploadLimits.MAX_PHOTOS_PER_MEMBER_PER_BUNCH_PER_DAY ->
+            ErrorCode.PHOTO_DAILY_LIMIT_EXCEEDED
+
+        usedBatch >= PhotoUploadLimits.MAX_PHOTOS_PER_BATCH ->
+            ErrorCode.PHOTO_BATCH_LIMIT_EXCEEDED
+
+        else -> null
     }
 
     private fun beforeUpload(command: PhotoUploadCommand, hash: String, fingerprint: Long?): PhotoUploadResult? {
@@ -188,10 +289,7 @@ class PhotoUploadService(
     private fun joinUpload(locked: UploadLocks, command: PhotoUploadCommand, existing: Photo): PhotoUploadResult {
         val photo = photos.findAllLockedByIdInOrderByIdAsc(listOf(existing.id)).singleOrNull()
             ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
-        command.capturedUtcOffset?.let { photos.fillUtcOffset(photo.id, it) }
-        command.capturedMillis?.let { photos.fillCapturedMillis(photo.id, it) }
-        command.sourceType?.let { recoFeatures.fillSource(photo.id, it.name) }
-        command.deviceModel?.let { recoFeatures.fillDeviceModel(photo.id, it) }
+        fillJoinMetadata(command, photo.id)
         if (uploaders.existsByPhotoIdAndMemberId(photo.id, command.memberId)) {
             return PhotoUploadResult(photo.id, PhotoUploadKind.ALREADY_UPLOADED)
         }
@@ -202,15 +300,25 @@ class PhotoUploadService(
         return PhotoUploadResult(photo.id, PhotoUploadKind.MERGED)
     }
 
-    private fun lockForUpload(command: PhotoUploadCommand): UploadLocks {
+    private fun fillJoinMetadata(command: PhotoUploadCommand, photoId: Long) {
+        command.capturedUtcOffset?.let { photos.fillUtcOffset(photoId, it) }
+        command.capturedMillis?.let { photos.fillCapturedMillis(photoId, it) }
+        command.sourceType?.let { recoFeatures.fillSource(photoId, it.name) }
+        command.deviceModel?.let { recoFeatures.fillDeviceModel(photoId, it) }
+    }
+
+    private fun lockForUpload(command: PhotoUploadCommand): UploadLocks =
+        lockForUpload(command.memberId, command.bunchId, command.uploadBatchId)
+
+    private fun lockForUpload(memberId: Long, bunchId: Long, uploadBatchId: UUID): UploadLocks {
         // Always before the bunch lock. Hash collisions only serialize unrelated batches.
         entityManager.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:batch, 0))")
-            .setParameter("batch", "photo-upload-batch:${command.memberId}:${command.uploadBatchId}")
+            .setParameter("batch", "photo-upload-batch:$memberId:$uploadBatchId")
             .singleResult
-        val bunch = bunches.findLocked(command.bunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
-        val member = members.findById(command.memberId).orElse(null)?.requireCompleted()
+        val bunch = bunches.findLocked(bunchId) ?: fail(ErrorCode.RESOURCE_NOT_FOUND)
+        val member = members.findById(memberId).orElse(null)?.requireCompleted()
             ?: fail(ErrorCode.USER_NOT_FOUND)
-        val membership = memberships.findByMemberIdAndBunchIdAndStatus(command.memberId, command.bunchId)
+        val membership = memberships.findByMemberIdAndBunchIdAndStatus(memberId, bunchId)
             ?: fail(ErrorCode.FORBIDDEN)
         return UploadLocks(member, bunch, membership)
     }
@@ -246,6 +354,17 @@ class PhotoUploadService(
     }
 
     private fun fail(errorCode: ErrorCode): Nothing = throw BusinessException(errorCode)
+
+    internal data class BatchPrecheckItem(
+        val command: PhotoUploadCommand,
+        val fileHash: String?
+    )
+
+    internal sealed interface BatchPrecheckDecision {
+        data object Presign : BatchPrecheckDecision
+        data class Ready(val photoId: Long, val kind: PhotoUploadKind) : BatchPrecheckDecision
+        data class Failed(val errorCode: ErrorCode) : BatchPrecheckDecision
+    }
 
     private class UploadLocks(val member: Member, val bunch: Bunch, val membership: BunchMembership)
 

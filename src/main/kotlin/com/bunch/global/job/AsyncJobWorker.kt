@@ -46,8 +46,11 @@ class AsyncJobWorker(
 
     /** Claims due jobs and runs them. [now] is a parameter so tests can move time without sleeping. */
     fun runOnce(now: Instant = Instant.now()): Int {
-        val claimed = claim(now)
-        claimed.forEach { job ->
+        val result = claim(now)
+        result.expired.forEach { expired ->
+            notifyFinalFailure(expired.jobType, expired.targetKey, LEASE_EXPIRED)
+        }
+        result.claimed.forEach { job ->
             try {
                 execute(job, now)
             } catch (ex: Exception) {
@@ -60,11 +63,12 @@ class AsyncJobWorker(
                 )
             }
         }
-        return claimed.size
+        return result.claimed.size
     }
 
-    private fun claim(now: Instant): List<ClaimedJob> =
-        transactions.execute {
+    private fun claim(now: Instant): ClaimResult {
+        val expired = mutableListOf<ExpiredJob>()
+        val claimed = transactions.execute {
             jobs.findDueForClaim(now, batchSize).mapNotNull { job ->
                 job.updatedAt = now
                 if (job.attempts >= maxAttempts) {
@@ -72,6 +76,7 @@ class AsyncJobWorker(
                     job.status = AsyncJobStatus.FAILED
                     job.leaseUntil = null
                     job.lastErrorCode = LEASE_EXPIRED
+                    expired += ExpiredJob(job.jobType, job.targetKey)
                     null
                 } else {
                     job.attempts += 1
@@ -81,6 +86,8 @@ class AsyncJobWorker(
                 }
             }
         } ?: emptyList()
+        return ClaimResult(claimed, expired)
+    }
 
     private fun execute(job: ClaimedJob, now: Instant) {
         val handler = handlersByType[job.jobType]
@@ -123,7 +130,26 @@ class AsyncJobWorker(
             errorCode,
             !finalAttempt
         )
-        if (updated != 1) warnStale(job)
+        if (updated != 1) {
+            warnStale(job)
+            return
+        }
+        if (finalAttempt) {
+            notifyFinalFailure(job.jobType, job.targetKey, errorCode)
+        }
+    }
+
+    private fun notifyFinalFailure(jobType: String, targetKey: String, errorCode: String) {
+        val handler = handlersByType[jobType] ?: return
+        try {
+            handler.onFinalFailure(targetKey, errorCode)
+        } catch (ex: Exception) {
+            logger.warn(
+                "Async job final failure hook failed: type={}, error={}",
+                jobType,
+                ex.javaClass.simpleName
+            )
+        }
     }
 
     private fun warnStale(job: ClaimedJob) {
@@ -146,6 +172,16 @@ class AsyncJobWorker(
         val jobType: String,
         val targetKey: String,
         val attempts: Int
+    )
+
+    private data class ExpiredJob(
+        val jobType: String,
+        val targetKey: String
+    )
+
+    private class ClaimResult(
+        val claimed: List<ClaimedJob>,
+        val expired: List<ExpiredJob>
     )
 
     companion object {

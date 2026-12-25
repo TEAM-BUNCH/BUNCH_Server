@@ -8,4 +8,7 @@ interface AsyncJobHandler {
     val jobType: String
 
     fun handle(targetKey: String)
+
+    /** Called after a job exhausts all retries or loses its final lease without completing. */
+    fun onFinalFailure(targetKey: String, errorCode: String) {}
 }

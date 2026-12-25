@@ -46,11 +46,11 @@
 ![BUNCH System Architecture](docs/images/system-architecture.png)
 
 - **CI/CD & 무중단 롤아웃**
-  - GitHub `dev` / `main` 푸시 및 PR 시 GitHub Actions에서 PostgreSQL 16 · Redis 7 서비스 컨테이너 기반 빌드·통합 테스트 수행
-  - 앱 빌드 입력 변경 시 GHCR에 `latest` 및 전체 커밋 SHA 태그를 게시하고, `dev`는 `~/dev`, `main`은 `~/prod`로 자동 배포(Nginx Blue/Green 전환)
+  - GitHub `dev` / `main` 푸시 및 PR 시 GitHub Actions에서 PostgreSQL 16 · Redis 7 서비스 컨테이너 기반 빌드·통합 테스트 및 Compose 검증(`deploy/validate_compose.sh`) 수행
+  - 앱 빌드 입력 변경 시 GHCR에 `latest` 및 전체 커밋 SHA 태그를 게시하고, `deploy` 잡이 GitHub Environments(`dev` / `prod`) · Tailscale SSH 키 인증을 통해 `dev`(홈서버 `~/dev`)와 `main`(운영 앱 서버 `~/prod`)에 자동 배포(Nginx Blue/Green 전환)
 - **인프라 & 트래픽 경로**
   - Monorepo 클라이언트(iOS App · Next.js Web BFF · Vite Admin) → Cloudflare HTTPS/WSS → `cloudflared` Tunnel → Nginx → Spring Boot API(`8080`)
-  - 영속 저장소로 PostgreSQL 16 + Redis 7을 사용하며, Cloudflare R2 Private Bucket(S3 API / WebP 저장 / Signed GET) 및 APNs HTTP/2 푸시와 연동
+  - 운영 앱 서버는 VPC 사설망으로 분리된 DB 서버(PostgreSQL 16 TLS + Redis 7 인증)에 연결하고, 홈서버 개발 환경은 로컬 DB·Redis로 독립 운영하며, Cloudflare R2 Private Bucket 및 APNs HTTP/2 푸시와 연동
 - **인증 흐름 (Native SDK + OIDC)**
   - iOS 네이티브 SDK(Kakao / Google / Apple)에서 발급받은 ID Token을 `POST /api/v1/auth/{provider}/login`으로 전달 → 서버가 제공자 JWKS로 서명·클레임 검증 → Redis 세션 생성 및 Access/Refresh JWT 발급
 - **관측성 & 알림**
@@ -174,6 +174,7 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
 | `DB_URL` | `jdbc:postgresql://localhost:5432/bunch` |
 | `DB_USERNAME` / `DB_PASSWORD` | 로컬 전용 `bunch` / `bunch_local` |
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` |
+| `REDIS_PASSWORD` / `REDIS_SSL_ENABLED` | Redis 비밀번호 / TLS 사용 여부 (`빈 값` / `false`) |
 | `POSTGRES_DB` | Compose 최초 DB / `bunch` |
 | `BUNCH_WS_ALLOWED_ORIGINS` | STOMP WebSocket을 허용할 브라우저 Origin 목록(쉼표 구분) / `http://localhost:3000` |
 | `PROFANITY_DICTIONARY_PATH` | 외부 금칙어 JSON 경로. 비우면 번들 사전 사용 / 빈 값 |
@@ -197,6 +198,7 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
 | `BUNCH_INVITATION_BASE_URL` | 공개 웹 · 앱에 연결할 초대 URL 접두사 (로컬 기본 `http://localhost:3000/invite`) |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | 초기 BUNCH Admin 계정 생성용 (둘 다 설정 시 기동 시 생성, [Admin 인증 Spec](docs/specs/admin-auth.md)) |
 | `ADMIN_CORS_ALLOWED_ORIGINS` | Admin CORS 허용 Origin (쉼표 구분, 기본 `http://localhost:5173`) |
+| `ADMIN_COOKIE_SECURE` | Admin 세션 쿠키의 `Secure` 여부(기본 `true`, 로컬 HTTP만 `false`). `SameSite`는 `Strict`로 고정 |
 
 #### 비동기 작업 워커 설정 (`async_jobs`)
 | 설정 | 기본값 | 용도 |
@@ -222,17 +224,18 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
 - 금칙어 검사는 [공통 금칙어 검사 계약](docs/specs/profanity.md)을 따르며 기본 사전은 [`src/main/resources/profanity/`](src/main/resources/profanity/)([`SOURCES.md`](src/main/resources/profanity/SOURCES.md))에 번들됩니다.
 - k6 기반 조회 API 로컬 부하 테스트 준비·기준은 [로컬 부하 테스트 안내](loadtest/README.md)를 따릅니다.
 
-#### 운영 모니터링 검증
-운영 Compose(`deploy/compose.yaml`)는 관리 포트(`8081`)를 외부에 공개하지 않으며, 최근 1분 5xx 로그 1건 이상 및 메트릭 수집 중단(1분 유지) 시 Discord로 알립니다. 설정 변경 시 Docker 환경에서 아래 스크립트로 검증합니다.
+#### 운영 모니터링 및 Compose 검증
+운영 앱 Compose(`deploy/compose.yaml`)는 관리 포트(`8081`)를 외부에 공개하지 않으며, 최근 1분 5xx 로그 1건 이상 및 메트릭 수집 중단(1분 유지) 시 Discord로 알립니다. 설정 변경 시 Docker 환경에서 아래 스크립트로 검증합니다.
 
 ```bash
 test -f deploy/.env || cp deploy/.env.example deploy/.env
 bash deploy/monitoring/check.sh
+bash deploy/validate_compose.sh
 python3 deploy/monitoring/smoke_test.py
 ```
 
 #### CI 및 자동 배포 동작
-- **경로 감지**: 문서만 변경하면 빌드·테스트·배포를 건너뛰며, 앱 이미지 빌드 입력 변경 시 `dev`(`~/dev`)와 `main`(`~/prod`)에 해당 커밋 SHA 이미지로 자동 배포합니다.
+- **경로 감지**: 문서만 변경하면 빌드·테스트·배포를 건너뛰며, 앱 이미지 빌드 입력 변경 시 `deploy` 잡이 GitHub Environments(`dev` / `prod`)와 Tailscale SSH 키 인증을 통해 홈서버(`~/dev`)와 운영 앱 서버(`~/prod`)에 해당 커밋 SHA 이미지로 자동 배포합니다.
 - **기반 출처**: [springboot-kotlin-initial-template](https://github.com/wingwogus/springboot-kotlin-initial-template)의 `auth-kakao-sdk-oidc-app` 브랜치를 바탕으로 공통 기반을 분리했습니다.
 
 </details>

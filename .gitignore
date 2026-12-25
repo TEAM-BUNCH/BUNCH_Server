@@ -27,3 +27,7 @@ logs/
 
 # Blue-green runtime state (server-local, never deployed from Git)
 .blue-green/
+
+# DB server runtime TLS certificates and host-specific pg_hba.conf
+deploy/db/certs/
+deploy/db/pg_hba.conf

@@ -368,6 +368,37 @@ class NotificationHttpIntegrationTest : BunchIntegrationSupport() {
         }
     }
 
+    @Test
+    fun `opening a draft that has been published since says where it went and who published it`() {
+        val owner = sessionFor(member())
+        val bunchId = create(owner.memberId).id
+        val bundle = bundles.saveAndFlush(
+            Bundle(
+                bunchId = bunchId,
+                createdBy = owner.memberId,
+                status = BundleStatus.PUBLISHED,
+                publishedBy = owner.memberId,
+                publishedAt = now,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val notification = saveNotification(
+            owner.memberId,
+            bunchId,
+            NotificationType.DRAFT_PARTICIPANT_ADDED,
+            NotificationTarget(NotificationTargetKind.DRAFT, bunchId, bundle.id)
+        )
+
+        val opened = openRequest(owner, bunchId, notification.id).expectSuccessEnvelope().andReturn().data()
+
+        assertThat(opened.path("available").asBoolean()).isTrue()
+        assertThat(opened.path("target").path("kind").asText()).isEqualTo(NotificationTargetKind.DRAFT.name)
+        assertThat(opened.path("publishedDraft").path("bundleId").asLong()).isEqualTo(bundle.id)
+        assertThat(opened.path("publishedDraft").path("publisherNickname").asText())
+            .isEqualTo(members.findById(owner.memberId).orElseThrow().nickname)
+    }
+
     private fun producerFixture(): ProducerFixture {
         val owner = sessionFor(member())
         val joinedMemberId = member()

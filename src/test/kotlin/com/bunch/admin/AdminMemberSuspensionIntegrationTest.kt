@@ -1,16 +1,11 @@
 package com.bunch.admin
 
-import com.bunch.admin.domain.AdminAccount
-import com.bunch.admin.domain.AdminAccountRepository
-import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.social.domain.BunchReportReason
 import com.bunch.bunch.domain.Visibility
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.global.exception.ErrorCode
-import com.bunch.global.redis.AdminSessionRedisRepository
-import com.bunch.global.security.AdminTokens
 import com.bunch.social.api.dto.CreateSocialCommentRequest
 import com.bunch.social.api.dto.SocialContentReportRequest
 import com.bunch.social.application.SocialCommentService
@@ -23,7 +18,6 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
@@ -38,18 +32,12 @@ import java.util.UUID
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
+class AdminMemberSuspensionIntegrationTest : AdminIntegrationSupport() {
     @Autowired
     private lateinit var mvc: MockMvc
 
     @Autowired
     private lateinit var mapper: ObjectMapper
-
-    @Autowired
-    private lateinit var accounts: AdminAccountRepository
-
-    @Autowired
-    private lateinit var sessions: AdminSessionRedisRepository
 
     @Autowired
     private lateinit var contentReports: SocialContentReportService
@@ -60,15 +48,10 @@ class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var bundles: BundleRepository
 
-    private var admin: AdminAccount? = null
-    private var token: String? = null
-
     @AfterEach
     fun removeOwnData() {
         jdbc.update("DELETE FROM moderation_actions")
         jdbc.update("DELETE FROM member_suspensions")
-        token?.let { sessions.delete(AdminTokens.hash(it)) }
-        admin?.let(accounts::delete)
     }
 
     @Test
@@ -272,13 +255,13 @@ class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
         period: String?
     ): ResultActions = mvc.perform(
         post("/api/v1/admin/reports/$number/actions")
-            .header(HttpHeaders.AUTHORIZATION, bearer())
+            .cookie(adminCookie())
             .contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsString(mapOf("action" to action, "memo" to memo, "period" to period)))
     )
 
     private fun release(member: Long): ResultActions = mvc.perform(
-        post("/api/v1/admin/members/$member/suspension/release").header(HttpHeaders.AUTHORIZATION, bearer())
+        post("/api/v1/admin/members/$member/suspension/release").cookie(adminCookie())
     )
 
     private fun ResultActions.expectError(error: ErrorCode) {
@@ -286,23 +269,11 @@ class AdminMemberSuspensionIntegrationTest : BunchIntegrationSupport() {
     }
 
     private fun read(path: String): JsonNode {
-        val response = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer()))
+        val response = mvc.perform(get(path).cookie(adminCookie()))
             .andExpect(status().isOk)
             .andReturn()
             .response
         return mapper.readTree(response.getContentAsString(Charsets.UTF_8))["data"]
-    }
-
-    private fun bearer(): String {
-        token?.let { return "Bearer $it" }
-        val account = accounts.saveAndFlush(
-            AdminAccount(username = "admin-${UUID.randomUUID()}", passwordHash = "not-used")
-        )
-        val created = AdminTokens.generate()
-        sessions.create(AdminTokens.hash(created), account.id)
-        admin = account
-        token = created
-        return "Bearer $created"
     }
 
     private data class Scene(
