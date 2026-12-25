@@ -1,8 +1,8 @@
 {
   "uid": "bunch-http",
-  "title": "BUNCH · HTTP",
+  "title": "BUNCH API",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "Asia/Seoul",
   "refresh": "5m",
   "time": {
@@ -11,7 +11,7 @@
   },
   "tags": [
     "BUNCH",
-    "operations"
+    "API"
   ],
   "templating": {
     "list": [
@@ -1605,20 +1605,26 @@
   "links": [
     {
       "type": "link",
-      "title": "BUNCH",
+      "title": "BUNCH Overview",
       "url": "/d/bunch",
       "keepTime": true
     },
     {
       "type": "link",
-      "title": "HTTP",
+      "title": "BUNCH API",
       "url": "/d/bunch-http",
       "keepTime": true
     },
     {
       "type": "link",
-      "title": "Runtime",
+      "title": "BUNCH Business",
       "url": "/d/bunch-runtime",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Product",
+      "url": "/d/bunch-product",
       "keepTime": true
     }
   ]

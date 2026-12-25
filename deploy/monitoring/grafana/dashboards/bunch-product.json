@@ -2,9 +2,12 @@
   "uid": "bunch-product",
   "title": "BUNCH Product",
   "description": "BUNCH 기획 핵심 KPI · DAU/WAU/MAU · 온보딩/초대/번들 전환율 및 일별 추이",
-  "tags": ["bunch", "product", "kpi"],
+  "tags": [
+    "BUNCH",
+    "Product"
+  ],
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "5m",
   "timezone": "Asia/Seoul",
   "graphTooltip": 1,
@@ -53,7 +56,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -100,7 +105,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -147,7 +154,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -194,9 +203,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "orange", "value": null },
-              { "color": "blue", "value": 0.25 },
-              { "color": "green", "value": 0.5 }
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
             ]
           }
         },
@@ -204,7 +222,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -261,7 +281,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -308,7 +330,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -355,9 +379,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "orange", "value": null },
-              { "color": "blue", "value": 0.25 },
-              { "color": "green", "value": 0.5 }
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
             ]
           }
         },
@@ -365,7 +398,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -409,7 +444,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -456,7 +493,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -503,9 +542,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "orange", "value": null },
-              { "color": "blue", "value": 0.25 },
-              { "color": "green", "value": 0.5 }
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
             ]
           }
         },
@@ -513,7 +561,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -570,7 +620,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -617,7 +669,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -664,9 +718,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "orange", "value": null },
-              { "color": "blue", "value": 0.25 },
-              { "color": "green", "value": 0.5 }
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
             ]
           }
         },
@@ -674,7 +737,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -718,9 +783,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "orange", "value": null },
-              { "color": "blue", "value": 0.25 },
-              { "color": "green", "value": 0.5 }
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
             ]
           }
         },
@@ -728,7 +802,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -785,7 +861,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -832,7 +910,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -879,7 +959,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -926,7 +1008,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -973,9 +1057,18 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "orange", "value": null },
-              { "color": "blue", "value": 0.25 },
-              { "color": "green", "value": 0.5 }
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "blue",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
             ]
           }
         },
@@ -983,7 +1076,9 @@
       },
       "options": {
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -1021,37 +1116,71 @@
         },
         "overrides": [
           {
-            "matcher": { "id": "byName", "options": "KAKAO" },
+            "matcher": {
+              "id": "byName",
+              "options": "KAKAO"
+            },
             "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#FEE500" } }
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FEE500"
+                }
+              }
             ]
           },
           {
-            "matcher": { "id": "byName", "options": "APPLE" },
+            "matcher": {
+              "id": "byName",
+              "options": "APPLE"
+            },
             "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#B8C4D4" } }
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B8C4D4"
+                }
+              }
             ]
           },
           {
-            "matcher": { "id": "byName", "options": "GOOGLE" },
+            "matcher": {
+              "id": "byName",
+              "options": "GOOGLE"
+            },
             "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } }
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
             ]
           }
         ]
       },
       "options": {
         "pieType": "donut",
-        "displayLabels": ["percent"],
+        "displayLabels": [
+          "percent"
+        ],
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": true
         },
         "legend": {
           "displayMode": "table",
           "placement": "right",
-          "values": ["value", "percent"]
+          "values": [
+            "value",
+            "percent"
+          ]
         }
       },
       "targets": [
@@ -1165,7 +1294,12 @@
           "displayMode": "table",
           "placement": "bottom",
           "showLegend": true,
-          "calcs": ["mean", "max", "min", "lastNotNull"]
+          "calcs": [
+            "mean",
+            "max",
+            "min",
+            "lastNotNull"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1217,7 +1351,12 @@
           "displayMode": "table",
           "placement": "bottom",
           "showLegend": true,
-          "calcs": ["sum", "mean", "max", "lastNotNull"]
+          "calcs": [
+            "sum",
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1283,7 +1422,12 @@
           "displayMode": "table",
           "placement": "bottom",
           "showLegend": true,
-          "calcs": ["sum", "mean", "max", "lastNotNull"]
+          "calcs": [
+            "sum",
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
         },
         "tooltip": {
           "mode": "multi",
@@ -1313,6 +1457,148 @@
           "rawSql": "SELECT\n  date_trunc('day', published_at AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul' AS time,\n  COUNT(*) AS \"번들 발행\"\nFROM bundles\nWHERE status = 'PUBLISHED'\n  AND hidden_at IS NULL\n  AND published_at IS NOT NULL\n  AND $__timeFilter(published_at)\nGROUP BY 1\nORDER BY 1;"
         }
       ]
+    },
+    {
+      "id": 600,
+      "title": "그룹 활동 · 사진 업로드와 번들 생성·발행 기준",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 601,
+      "title": "7일간 2명 이상 기여한 번치",
+      "description": "최근 7일 동안 서로 다른 두 명 이상이 사진을 업로드하거나 번들을 생성·발행한 번치 수",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 6,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-green"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH activity AS (\n  SELECT p.bunch_id, u.member_id, u.uploaded_at AS ts\n  FROM photo_uploaders u JOIN photos p ON p.id = u.photo_id\n  UNION ALL SELECT bunch_id, created_by, created_at FROM bundles\n  UNION ALL SELECT bunch_id, published_by, published_at FROM bundles WHERE status = 'PUBLISHED'\n)\nSELECT COUNT(*) AS value FROM (\n  SELECT bunch_id FROM activity WHERE ts >= NOW() - INTERVAL '7 days'\n  GROUP BY bunch_id HAVING COUNT(DISTINCT member_id) >= 2\n) groups_active;"
+        }
+      ]
+    },
+    {
+      "id": 602,
+      "title": "첫 활동 주별 번치 · 다음 주 재활동률 (KST, 관측 완료 주만)",
+      "description": "최초 활동 주에 속하는 번치 중 바로 다음 달력 주에도 활동한 비율. 최초 활동 주가 조회 범위에 있어야 표시됩니다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "postgres"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 45,
+        "w": 18,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": {
+            "drawStyle": "points",
+            "pointSize": 8
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "mean",
+            "max",
+            "min",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "WITH activity AS (\n  SELECT p.bunch_id, u.member_id, u.uploaded_at AS ts\n  FROM photo_uploaders u JOIN photos p ON p.id = u.photo_id\n  UNION ALL SELECT bunch_id, created_by, created_at FROM bundles\n  UNION ALL SELECT bunch_id, published_by, published_at FROM bundles WHERE status = 'PUBLISHED'\n), weeks AS (\n  SELECT DISTINCT bunch_id, date_trunc('week', ts AT TIME ZONE 'Asia/Seoul') AS wk\n  FROM activity WHERE ts IS NOT NULL AND member_id IS NOT NULL\n), cohorts AS (\n  SELECT bunch_id, MIN(wk) AS first_week FROM weeks GROUP BY bunch_id\n)\nSELECT c.first_week AT TIME ZONE 'Asia/Seoul' AS time,\n  100.0 * COUNT(w.bunch_id) / COUNT(*) AS \"W1 (%)\"\nFROM cohorts c LEFT JOIN weeks w ON w.bunch_id = c.bunch_id AND w.wk = c.first_week + INTERVAL '1 week'\nWHERE $__timeFilter(c.first_week AT TIME ZONE 'Asia/Seoul') AND c.first_week + INTERVAL '2 weeks' <= NOW() AT TIME ZONE 'Asia/Seoul'\nGROUP BY 1 ORDER BY 1;"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "BUNCH Overview",
+      "url": "/d/bunch",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH API",
+      "url": "/d/bunch-http",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Business",
+      "url": "/d/bunch-runtime",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Product",
+      "url": "/d/bunch-product",
+      "keepTime": true
     }
   ]
 }

@@ -294,9 +294,16 @@ def main():
             postgres_ds = grafana("/api/datasources/uid/postgres")
             require(postgres_ds["readOnly"] is True, "Postgres datasource must be read-only provisioned")
             require(postgres_ds.get("jsonData", {}).get("database") == "bunch", "Postgres database differs")
-            for uid in ("bunch", "bunch-product", "bunch-http", "bunch-runtime"):
-                require(grafana("/api/dashboards/uid/" + uid)["dashboard"]["uid"] == uid,
-                        "Dashboard missing: " + uid)
+            titles = {"bunch": "BUNCH Overview", "bunch-http": "BUNCH API",
+                      "bunch-runtime": "BUNCH Business", "bunch-product": "BUNCH Product"}
+            for uid, title in titles.items():
+                board = grafana("/api/dashboards/uid/" + uid)["dashboard"]
+                require(board["uid"] == uid and board["title"] == title, "Unexpected dashboard: " + uid)
+                require({link["url"]: link["title"] for link in board["links"]} ==
+                        {"/d/" + key: value for key, value in titles.items()}, "Navigation differs: " + uid)
+                ids = [panel["id"] for panel in board["panels"]]
+                ids.extend(child["id"] for panel in board["panels"] for child in panel.get("panels", []))
+                require(len(ids) == len(set(ids)), "Duplicate panel ID: " + uid)
             print("PASS loaded production rules, contacts, policies, datasources and dashboards", flush=True)
 
             wait_for("initial normal evaluations", lambda: all(status(uid)["state"] == "inactive" for uid in rules))
