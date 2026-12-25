@@ -76,10 +76,20 @@ class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
         with self.server.lock:
             healthy = self.server.metrics_up
-        if self.path != "/actuator/prometheus":
+        if self.path == "/metrics":
+            healthy = True
+            now = int(time.time())
+            body = (f"bunch_db_collected_seconds {now}\n"
+                    f"bunch_db_backup_last_success_seconds {now}\n"
+                    f"bunch_db_backup_failed {int(self.server.backup_failed)}\n"
+                    "bunch_db_postgres_up 1\nbunch_db_redis_up 1\nbunch_db_backup_timer_active 1\n"
+                    "bunch_db_cpu_percent 1\nbunch_db_memory_percent 2\nbunch_db_disk_percent 3\n"
+                    "bunch_db_connections 10\nbunch_db_max_connections 100\n").encode()
+        elif self.path != "/actuator/prometheus":
             self.send_error(404)
             return
-        body = b"# TYPE smoke_requests_total counter\nsmoke_requests_total 0\n"
+        else:
+            body = b"# TYPE smoke_requests_total counter\nsmoke_requests_total 0\n"
         self.send_response(200 if healthy else 503)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
         self.send_header("Content-Length", str(len(body)))
@@ -116,6 +126,7 @@ def main():
     stub = ThreadingHTTPServer(("0.0.0.0", 0), Stub)
     stub.lock = threading.Lock()
     stub.metrics_up = True
+    stub.backup_failed = False
     stub.discord_status = 204
     stub.deliveries = []
     threading.Thread(target=stub.serve_forever, daemon=True).start()
@@ -146,12 +157,17 @@ def main():
                 (ROOT / "prometheus.yaml").read_text(),
             )
             require(replacements == 1, "Expected exactly one production scrape target nginx:8081")
+            require(prometheus.count('    file_sd_configs:') == 1, "Expected DB file discovery")
+            prometheus = (prometheus.split('    file_sd_configs:')[0].replace("scrape_interval: 30s", "scrape_interval: 5s")
+                          + f'    static_configs:\n      - targets: ["{target}"]\n')
             (fixture / "prometheus.yaml").write_text(prometheus)
             production = json.loads((fixture / "grafana/provisioning/alerting/rules.json").read_text())
             require(len(production["groups"]) == 1, "Expected one production alert group")
             group = production["groups"][0]
             rules = {rule["uid"]: rule for rule in group["rules"]}
-            require(set(rules) == {"bunch-http-5xx", "bunch-app-down"}, "Unexpected rule UIDs")
+            db_ids = {"down", "postgres", "redis", "backup", "timer", "late", "cpu", "memory", "disk", "connections"}
+            require(set(rules) == {"bunch-http-5xx", "bunch-app-down"} | {"bunch-db-" + k for k in db_ids},
+                    "Unexpected rule UIDs")
             require(group["interval"] == "10s", "Production evaluation must be 10s")
             require(rules["bunch-http-5xx"]["for"] == "0s", "5xx must fire immediately")
             require(rules["bunch-app-down"]["for"] == "1m", "App down must require 1m")
@@ -378,7 +394,13 @@ def main():
                 for item in deliveries(down_title, True)), 45)
             require(status("bunch-app-down")["state"] == "inactive", "App-down failed to recover")
             require(len(deliveries(title)) == 1, "Unexpected late 5xx resolved/repeated delivery")
-            print("PASS app-down recovery sends resolved; monitoring smoke test passed", flush=True)
+            backup_title = rules["bunch-db-backup"]["title"]
+            stub.backup_failed = True
+            wait_for("backup failure", lambda: deliveries(backup_title, True), 45)
+            stub.backup_failed = False
+            wait_for("backup resolved", lambda: any("resolved" in json.dumps(item[2])
+                     for item in deliveries(backup_title, True)), 45)
+            print("PASS app and backup failure/recovery", flush=True)
     finally:
         # Exact generated names only: no compose down, prune, or shared volumes.
         cleanup_failed = False

@@ -2,7 +2,7 @@
   "uid": "bunch",
   "title": "BUNCH Overview",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "5m",
   "timezone": "Asia/Seoul",
   "time": {
@@ -614,12 +614,1028 @@
       ]
     },
     {
+      "id": 300,
+      "title": "DB 서버 · 사설망 수집 · PostgreSQL / Redis / 암호화 백업",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 301,
+      "title": "DB 수집",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120))",
+          "legendFormat": "DB 수집",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 302,
+      "title": "PostgreSQL",
+      "type": "stat",
+      "gridPos": {
+        "x": 4,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_postgres_up{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "PostgreSQL",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 303,
+      "title": "Redis",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_redis_up{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "Redis",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 304,
+      "title": "백업 검증",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(1 - min(bunch_db_backup_failed{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "백업 검증",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 305,
+      "title": "예약 타이머",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_backup_timer_active{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "예약 타이머",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 306,
+      "title": "백업 후 경과",
+      "type": "stat",
+      "gridPos": {
+        "x": 20,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(time() - (min(bunch_db_backup_last_success_seconds{job=\"bunch-db\"}) > 0)) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "백업 후 경과",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 308,
+      "title": "DB CPU",
+      "type": "gauge",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_cpu_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB CPU",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 309,
+      "title": "DB 메모리",
+      "type": "gauge",
+      "gridPos": {
+        "x": 6,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_memory_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 메모리",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 310,
+      "title": "DB 루트 디스크",
+      "type": "gauge",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_disk_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 루트 디스크",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 311,
+      "title": "PostgreSQL 연결",
+      "type": "gauge",
+      "gridPos": {
+        "x": 18,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(100 * min(bunch_db_connections{job=\"bunch-db\"}) / min(bunch_db_max_connections{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "PostgreSQL 연결",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 312,
+      "title": "운영 DB 크기",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_size_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "운영 DB 크기",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 313,
+      "title": "Redis 사용 메모리",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_redis_memory_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "Redis 사용 메모리",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 314,
+      "title": "클라이언트 연결",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_connections{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "클라이언트 연결",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 315,
+      "title": "최대 연결",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_max_connections{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "최대 연결",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 316,
+      "title": "DB 서버 자원과 연결 추이",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(min(bunch_db_cpu_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB CPU"
+        },
+        {
+          "refId": "B",
+          "expr": "(min(bunch_db_memory_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 메모리"
+        },
+        {
+          "refId": "C",
+          "expr": "(min(bunch_db_disk_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 루트 디스크"
+        },
+        {
+          "refId": "D",
+          "expr": "(100 * min(bunch_db_connections{job=\"bunch-db\"}) / min(bunch_db_max_connections{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "PostgreSQL 연결"
+        }
+      ]
+    },
+    {
+      "id": 317,
+      "title": "데이터 용량 추이",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(bunch_db_size_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "운영 DB 크기"
+        },
+        {
+          "refId": "B",
+          "expr": "min(bunch_db_redis_memory_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "Redis 사용 메모리"
+        }
+      ]
+    },
+    {
       "id": 107,
       "title": "JVM 힙 · DB 연결 · 앱 로그",
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 42,
         "w": 24,
         "h": 1
       },
@@ -635,7 +1651,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 20,
+            "y": 43,
             "w": 12,
             "h": 8
           },
@@ -668,7 +1684,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 20,
+            "y": 43,
             "w": 12,
             "h": 8
           },
@@ -706,7 +1722,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 28,
+            "y": 51,
             "w": 24,
             "h": 12
           },
@@ -732,7 +1748,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 43,
         "w": 24,
         "h": 1
       },
@@ -744,7 +1760,7 @@
           "type": "stat",
           "gridPos": {
             "x": 0,
-            "y": 21,
+            "y": 44,
             "w": 12,
             "h": 4
           },
@@ -799,7 +1815,7 @@
           "type": "stat",
           "gridPos": {
             "x": 12,
-            "y": 21,
+            "y": 44,
             "w": 12,
             "h": 4
           },
@@ -854,7 +1870,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 25,
+            "y": 48,
             "w": 8,
             "h": 8
           },
@@ -907,7 +1923,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 25,
+            "y": 48,
             "w": 8,
             "h": 8
           },
@@ -960,7 +1976,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 25,
+            "y": 48,
             "w": 8,
             "h": 8
           },
@@ -1027,7 +2043,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 44,
         "w": 24,
         "h": 1
       },
@@ -1039,7 +2055,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 22,
+            "y": 45,
             "w": 8,
             "h": 8
           },
@@ -1105,7 +2121,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 22,
+            "y": 45,
             "w": 8,
             "h": 8
           },
@@ -1170,7 +2186,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 22,
+            "y": 45,
             "w": 8,
             "h": 8
           },
@@ -1224,7 +2240,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 30,
+            "y": 53,
             "w": 8,
             "h": 8
           },
@@ -1289,7 +2305,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 30,
+            "y": 53,
             "w": 8,
             "h": 8
           },
@@ -1343,7 +2359,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 30,
+            "y": 53,
             "w": 8,
             "h": 8
           },
@@ -1410,7 +2426,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 45,
         "w": 24,
         "h": 1
       },
@@ -1422,7 +2438,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 23,
+            "y": 46,
             "w": 8,
             "h": 8
           },
@@ -1499,7 +2515,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 23,
+            "y": 46,
             "w": 8,
             "h": 8
           },
@@ -1565,7 +2581,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 23,
+            "y": 46,
             "w": 8,
             "h": 8
           },
@@ -1618,7 +2634,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 31,
+            "y": 54,
             "w": 8,
             "h": 8
           },
@@ -1671,7 +2687,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 31,
+            "y": 54,
             "w": 8,
             "h": 8
           },
@@ -1736,7 +2752,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 31,
+            "y": 54,
             "w": 8,
             "h": 8
           },
@@ -1790,7 +2806,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 39,
+            "y": 62,
             "w": 8,
             "h": 8
           },
@@ -1843,7 +2859,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 39,
+            "y": 62,
             "w": 8,
             "h": 8
           },
@@ -1896,7 +2912,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 39,
+            "y": 62,
             "w": 8,
             "h": 8
           },
@@ -1951,7 +2967,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 46,
         "w": 24,
         "h": 1
       },
@@ -1963,7 +2979,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 24,
+            "y": 47,
             "w": 8,
             "h": 8
           },
@@ -2040,7 +3056,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 24,
+            "y": 47,
             "w": 8,
             "h": 8
           },
@@ -2093,7 +3109,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 24,
+            "y": 47,
             "w": 8,
             "h": 8
           },
@@ -2146,7 +3162,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 32,
+            "y": 55,
             "w": 8,
             "h": 8
           },
@@ -2199,7 +3215,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 32,
+            "y": 55,
             "w": 8,
             "h": 8
           },
@@ -2252,7 +3268,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 32,
+            "y": 55,
             "w": 8,
             "h": 8
           },
@@ -2307,7 +3323,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -2319,7 +3335,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 25,
+            "y": 48,
             "w": 8,
             "h": 8
           },
@@ -2408,7 +3424,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 25,
+            "y": 48,
             "w": 8,
             "h": 8
           },
@@ -2462,7 +3478,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 25,
+            "y": 48,
             "w": 8,
             "h": 8
           },
@@ -2515,7 +3531,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 33,
+            "y": 56,
             "w": 8,
             "h": 8
           },
@@ -2580,7 +3596,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 33,
+            "y": 56,
             "w": 8,
             "h": 8
           },
@@ -2645,7 +3661,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 33,
+            "y": 56,
             "w": 8,
             "h": 8
           },
@@ -2710,7 +3726,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 41,
+            "y": 64,
             "w": 8,
             "h": 8
           },
@@ -2763,7 +3779,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 41,
+            "y": 64,
             "w": 8,
             "h": 8
           },
@@ -2816,7 +3832,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 41,
+            "y": 64,
             "w": 8,
             "h": 8
           },
@@ -2871,7 +3887,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 25,
+        "y": 48,
         "w": 24,
         "h": 1
       },
@@ -2883,7 +3899,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 0,
-            "y": 26,
+            "y": 49,
             "w": 8,
             "h": 10
           },
@@ -2938,7 +3954,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 8,
-            "y": 26,
+            "y": 49,
             "w": 8,
             "h": 10
           },
@@ -2993,7 +4009,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 16,
-            "y": 26,
+            "y": 49,
             "w": 8,
             "h": 10
           },
@@ -3050,7 +4066,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 49,
         "w": 24,
         "h": 1
       },
@@ -3062,7 +4078,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 0,
-            "y": 27,
+            "y": 50,
             "w": 8,
             "h": 10
           },
@@ -3117,7 +4133,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 8,
-            "y": 27,
+            "y": 50,
             "w": 8,
             "h": 10
           },
@@ -3172,7 +4188,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 16,
-            "y": 27,
+            "y": 50,
             "w": 8,
             "h": 10
           },
@@ -3229,7 +4245,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 50,
         "w": 24,
         "h": 1
       },
@@ -3241,7 +4257,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 0,
-            "y": 28,
+            "y": 51,
             "w": 8,
             "h": 10
           },
@@ -3296,7 +4312,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 8,
-            "y": 28,
+            "y": 51,
             "w": 8,
             "h": 10
           },
@@ -3351,7 +4367,7 @@
           "type": "bargauge",
           "gridPos": {
             "x": 16,
-            "y": 28,
+            "y": 51,
             "w": 8,
             "h": 10
           },
@@ -3408,7 +4424,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 51,
         "w": 24,
         "h": 1
       },
@@ -3420,7 +4436,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 29,
+            "y": 52,
             "w": 8,
             "h": 8
           },
@@ -3473,7 +4489,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 29,
+            "y": 52,
             "w": 8,
             "h": 8
           },
@@ -3526,7 +4542,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 29,
+            "y": 52,
             "w": 8,
             "h": 8
           },
@@ -3581,7 +4597,7 @@
       "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 52,
         "w": 24,
         "h": 1
       },
@@ -3593,7 +4609,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 0,
-            "y": 30,
+            "y": 53,
             "w": 8,
             "h": 8
           },
@@ -3646,7 +4662,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 8,
-            "y": 30,
+            "y": 53,
             "w": 8,
             "h": 8
           },
@@ -3699,7 +4715,7 @@
           "type": "timeseries",
           "gridPos": {
             "x": 16,
-            "y": 30,
+            "y": 53,
             "w": 8,
             "h": 8
           },

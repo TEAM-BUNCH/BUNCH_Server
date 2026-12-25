@@ -3,7 +3,7 @@
 ## 목적과 범위
 
 BUNCH 운영 앱 서버의 요청 로그·메트릭을 Grafana에서 조회하고,
-첫 5xx와 앱 메트릭 수집 중단을 Discord로 알린다. 이 문서는 승인된 최소 구현 계약이며,
+첫 5xx와 앱·DB 수집 중단, DB 자원 부족과 백업 이상을 Discord로 알린다. 이 문서는 승인된 최소 구현 계약이며,
 이전의 오류율·지연·힙 임계값 계획을 대체한다. 실제 운영 배포·웹훅 수신 완료를 뜻하지 않는다.
 제품 API·DB 스키마·앱 내 알림·APNs 계약은 바꾸지 않는다.
 구현은 [이슈 #13](https://github.com/Kusitms-34th-Bunch/BUNCH_Server/issues/13)에서 추적한다.
@@ -14,12 +14,12 @@ BUNCH 운영 앱 서버의 요청 로그·메트릭을 Grafana에서 조회하�
 | Alloy | Compose project `bunch`, service `app`·`app_green`의 Docker 로그 → Loki |
 | Loki | 요청 로그 보관·최근 1분 5xx 집계, 내부 `3100` |
 | Prometheus | `nginx:8081/actuator/prometheus` 수집, 내부 `9090` |
-| Grafana | 메트릭·로그 대시보드, 두 알림 평가·Discord 전송, 내부 `3000` |
+| Grafana | 메트릭·로그 대시보드, 앱·DB 알림 평가·Discord 전송, 내부 `3000` |
 
 `deploy/compose.yaml`과 `deploy/monitoring/`이 실행 설정의 원본이다.
 모니터링 이미지 버전은 고정 태그를 사용한다. 별도 Alertmanager·앱 Discord appender·
 전송 서버·recording rule·배포 이력 시스템은 두지 않는다.
-외부 HTTPS·호스트 전체·Tunnel·DB/Redis 전용 감시, 고가용성과 분산 추적은 범위 밖이다.
+외부 HTTPS·앱 호스트 전체·Tunnel, 고가용성과 분산 추적은 범위 밖이다.
 
 ## 블루그린 수집
 
@@ -41,7 +41,7 @@ BUNCH 운영 앱 서버의 요청 로그·메트릭을 Grafana에서 조회하�
   API 포트나 공개 Tunnel에서는 관리 정보를 제공하지 않는다.
 - 관리 포트·Alloy·Loki·Prometheus의 호스트 포트를 열지 않는다. Grafana는 기존 Tunnel의
   별도 관리자 HTTPS hostname으로만 연결하며 익명 접근·회원 가입을 끄고 인증을 유지한다.
-- Prometheus job은 `bunch`, 로그·알림 식별 라벨은 `service=bunch`, `environment=prod`다.
+- Prometheus job은 `bunch`와 `bunch-db`, 로그·알림 식별 라벨은 `service=bunch`, `environment=prod`다.
   HTTP 메트릭의 URI는 매핑 템플릿을 사용한다. 원문 URL·query·토큰·회원 ID·요청 ID를 라벨로 쓰지 않는다.
   HTTP 처리 시간 히스토그램을 활성화하여 p95와 p99를 계산하고 대시보드에서 관리 요청을 제외한다. `up=1`은 메트릭 수집 성공이며 API·DB·Redis 정상 보장이 아니다.
 - 기존 `traceId / eventId / userId` MDC·요청 시작/종료·MDC 정리·초대 토큰 마스킹을 유지한다.
@@ -62,6 +62,16 @@ BUNCH 운영 앱 서버의 요청 로그·메트릭을 Grafana에서 조회하�
 | --- | --- | --- | --- | --- | --- |
 | 첫 5xx | Loki 최근 1분 요청 종료 로그 중 5xx 합계 ≥ 1 | `0s` | `group_wait: 0s` | `5m` | 끔 |
 | 앱 수집 중단 | Prometheus `up{job="bunch"}=0` 또는 대상 소실 | `1m` | `group_wait: 0s` | `5m` | 켬 |
+| DB 수집 중단 | 대상 소실, scrape 실패 또는 120초 이상 지난 스냅샷 | 1분 | 0초 | 5분 | 켬 |
+| PostgreSQL / Redis | DB 호스트 내부에서 각각 SQL / INFO 조회 실패 | 1분 | 0초 | 5분 | 켬 |
+| 백업 실패 | 서비스 실패, 최신 파일 쌍 또는 SHA-256 검증 실패 | 즉시 | 0초 | 5분 | 켬 |
+| 백업 예약 중단 / 지연 | 타이머 비활성 또는 마지막 정상 파일 생성 후 26시간 초과 | 1분 | 0초 | 5분 | 켬 |
+| DB 자원 | 루트 디스크 85%, 메모리 90%, CPU 90%, 연결 85% 초과 각각 | 5분 | 0초 | 5분 | 켬 |
+
+DB 서버는 SSH 강제 명령으로 앱 호스트에 집계 파일만 제공한다. [운영 인수인계](../infra-handoff.md)의 DB 모니터링 절차를 따른다. Prometheus는 30초마다
+`bunch-db`를 수집한다. 대상은 운영 볼륨의 `/prometheus/bunch-db.json`에 한 건만 둔다.
+DB 수집 자체가 끊기면 별도 중단 규칙이 동작하고 개별 규칙은 KeepLast로 기존 상태를 유지한다.
+백업 정상은 DB 호스트의 암호화 파일과 체크섬 기준이다. Mac 복사, 실제 복원, R2와 Redis는 별도 검증한다.
 
 규칙별로 묶으며 `service / environment / alertname`을 식별에 사용한다.
 5xx는 Loki에 수집된 다음 평가에서 바로 firing한다. 정상 트래픽이나 최소 요청 수를 기다리지 않는다.
@@ -74,8 +84,8 @@ BUNCH 운영 앱 서버의 요청 로그·메트릭을 Grafana에서 조회하�
 수집 중단은 대상 소실을 조회식에서 명시적으로 포함한다. 앱 수집 규칙의 실제 No Data/Error는
 `KeepLast`로 기존 상태를 유지하여 조회 실패를 정상 복구로 보내지 않는다.
 5xx 규칙의 No Data/Error는 각각 Grafana의 `NoData`/`Error` 상태로 다룬다.
-이때 Grafana 기본 데이터 소스 알림이 발생할 수 있으므로 제품 규칙 두 개와 구분해 확인한다.
-Loki/Grafana 자체 중단은 이 두 규칙으로 확실히 알릴 수 없으며, 관측 실패가 5xx가 없다는 증거도 아니다.
+이때 Grafana 기본 데이터 소스 알림이 발생할 수 있으므로 앱 규칙 두 개와 구분해 확인한다.
+Loki/Grafana 자체 중단은 같은 호스트의 규칙으로 확실히 알릴 수 없으며, 관측 실패가 5xx가 없다는 증거도 아니다.
 
 ### 실제 탐지 지연
 
@@ -115,7 +125,7 @@ Grafana/Loki가 준비되기 전에는 즉시 탐지할 수 없다. Docker 대�
   무트래픽의 비율·지연은 계산 불가로 다루며 수집 실패를 정상 0으로 덮지 않는다.
   하단 상세 영역 11개는 기본으로 접혀 있다. 펼치면 수집 추이, CPU·디스크·JVM·GC·스레드,
   Hikari 연결 대기와 시간 초과, Redis 명령, 저장소 호출, 예약 작업, 인가 결과와 로그 건수를 조회한다.
-  수집이 멈춰 표본이 없는 시간은 성공률 분모에서 빠진다. DB와 Redis 지표는 앱이 관측한 값이다.
+  수집이 멈춰 표본이 없는 시간은 성공률 분모에서 빠진다. Hikari와 Lettuce는 앱에서 관측한다. DB 서버 영역의 카드·게이지와 자원 및 용량 추이는 DB 호스트에서 직접 측정한다.
   Loki 집계 패널은 두 슬롯의 운영 요청 종료 로그를 합산하며 로그 원문은 표시하지 않는다.
 - **BUNCH API(`bunch-http`)**에서는 METHOD와 URI를 복수 선택할 수 있다.
   관리 경로를 제외한 요청의 처리량, 상태 코드, 4xx·5xx 비율, 지연 분포와 상위 10개 경로를 조회한다.
