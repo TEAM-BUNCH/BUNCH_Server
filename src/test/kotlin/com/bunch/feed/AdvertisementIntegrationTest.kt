@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.http.MediaType
@@ -644,7 +645,181 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         assertThat(pinnedCard.pinId).isEqualTo(pinId)
     }
 
-    /** The operator edits the advertisement so that it introduces another place. */
+    @Test
+    fun `a bunch likes an advertisement once and any of its members can take it back`() {
+        val owner = member()
+        val bunch = create(owner).id
+        val colleague = member()
+        join(colleague, issue(owner, bunch))
+        val other = member()
+        create(other)
+        val ad = advertisement()
+        val notificationsBefore = count("notifications")
+
+        advertisements.like(owner, ad)
+        val again = advertisements.like(colleague, ad)
+
+        assertThat(again.likeCount).isEqualTo(1)
+        assertThat(again.likedByCurrentBunch).isTrue()
+        assertThat(advertisements.read(other, ad).likeCount).isEqualTo(1)
+        assertThat(advertisements.read(other, ad).likedByCurrentBunch).isFalse()
+        assertThat(advertisements.like(other, ad).likeCount).isEqualTo(2)
+
+        val cancelled = advertisements.unlike(colleague, ad)
+
+        assertThat(cancelled.likeCount).isEqualTo(1)
+        assertThat(cancelled.likedByCurrentBunch).isFalse()
+        assertThat(advertisements.unlike(colleague, ad).likeCount).isEqualTo(1)
+        assertThat(count("feed_advertisement_likes")).isEqualTo(1)
+        assertThat(count("notifications")).isEqualTo(notificationsBefore)
+    }
+
+    @Test
+    fun `a like neither pins the place nor is changed by pinning it`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+
+        advertisements.like(actor, ad)
+
+        assertThat(count("pinned_places")).isEqualTo(0)
+        assertThat(advertisements.read(actor, ad).pinned).isFalse()
+
+        advertisements.pin(actor, ad)
+
+        assertThat(advertisements.read(actor, ad).likedByCurrentBunch).isTrue()
+        assertThat(advertisements.read(actor, ad).likeCount).isEqualTo(1)
+
+        advertisements.unlike(actor, ad)
+
+        assertThat(advertisements.read(actor, ad).pinned).isTrue()
+        assertThat(count("pinned_places")).isEqualTo(1)
+        assertThat(advertisements.read(actor, ad).likeCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `likes do not decide which advertisement is chosen`() {
+        val liked = advertisement(externalId = "liked")
+        val some = advertisement(externalId = "some")
+        val none = advertisement(externalId = "none")
+        List(3) { member().also { create(it) } }.forEach { advertisements.like(it, liked) }
+        member().also { create(it) }.let { advertisements.like(it, some) }
+
+        // Each viewer is new, so the first choice is open among all places whatever their likes are.
+        // With 60 viewers a place that had no chance would be missed, while chance alone misses one in ten billion.
+        val firstChoices = List(60) {
+            advertisements.selectForFeed(member(), 4, listOf(4), null).placements.single().advertisement.id
+        }
+
+        assertThat(firstChoices.toSet()).containsExactlyInAnyOrder(liked, some, none)
+    }
+
+    @Test
+    fun `likes follow the current bunch and are seen by a member without a bunch`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+        advertisements.like(actor, ad)
+
+        create(actor)
+        val visitor = member()
+
+        assertThat(advertisements.read(actor, ad).likedByCurrentBunch).isFalse()
+        assertThat(advertisements.read(visitor, ad).likeCount).isEqualTo(1)
+        assertThat(advertisements.read(visitor, ad).likedByCurrentBunch).isFalse()
+        assertError(ErrorCode.CURRENT_BUNCH_REQUIRED) { advertisements.like(visitor, ad) }
+        assertError(ErrorCode.CURRENT_BUNCH_REQUIRED) { advertisements.unlike(visitor, ad) }
+    }
+
+    @Test
+    fun `a suspended current bunch cannot like, unlike or pin even when the interceptor was passed`() {
+        val actor = member()
+        val first = create(actor).id
+        val second = create(actor).id
+        val ad = advertisement()
+        advertisements.like(actor, ad)
+        suspend(second)
+        try {
+            // The service is called directly: the request already passed the interceptor with another current bunch.
+            assertError(ErrorCode.BUNCH_SUSPENDED) { advertisements.like(actor, ad) }
+            assertError(ErrorCode.BUNCH_SUSPENDED) { advertisements.unlike(actor, ad) }
+            assertError(ErrorCode.BUNCH_SUSPENDED) { advertisements.pin(actor, ad) }
+            assertThat(count("feed_advertisement_likes")).isEqualTo(1)
+            assertThat(count("pinned_places")).isEqualTo(0)
+
+            release(second)
+
+            assertThat(advertisements.unlike(actor, ad).likeCount).isEqualTo(0)
+            assertThat(advertisements.like(actor, ad).likeCount).isEqualTo(1)
+        } finally {
+            jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id IN (?, ?)", first, second)
+        }
+    }
+
+    @Test
+    fun `a suspended bunch that is not the current one does not stop a like`() {
+        val actor = member()
+        val first = create(actor).id
+        create(actor)
+        val ad = advertisement()
+        suspend(first)
+        try {
+            assertThat(advertisements.like(actor, ad).likeCount).isEqualTo(1)
+        } finally {
+            jdbc.update("DELETE FROM bunch_suspensions WHERE bunch_id = ?", first)
+        }
+    }
+
+    @Test
+    fun `the feed card carries likes and hidden or ended advertisements cannot be liked`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+        val ended = advertisement(active = false, externalId = "ended")
+        advertisements.like(actor, ad)
+
+        val card = advertisements.selectForFeed(actor, 4, listOf(4), null).placements.single().advertisement
+
+        assertThat(card.likeCount).isEqualTo(1)
+        assertThat(card.likedByCurrentBunch).isTrue()
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.like(actor, ended) }
+        advertisements.hide(actor, ad)
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.like(actor, ad) }
+        assertError(ErrorCode.RESOURCE_NOT_FOUND) { advertisements.unlike(actor, ad) }
+    }
+
+    @Test
+    fun `concurrent likes of one bunch are kept once and served over HTTP`() {
+        val actor = member()
+        create(actor)
+        val ad = advertisement()
+
+        concurrently(List(6) { { advertisements.like(actor, ad) } }).forEach { it.getOrThrow() }
+
+        assertThat(count("feed_advertisement_likes")).isEqualTo(1)
+        val access = bearer(actor)
+        mvc.perform(put("/api/v1/feed/advertisements/$ad/like").header("Authorization", access))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.likeCount").value(1))
+            .andExpect(jsonPath("$.data.likedByCurrentBunch").value(true))
+        mvc.perform(delete("/api/v1/feed/advertisements/$ad/like").header("Authorization", access))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.likeCount").value(0))
+            .andExpect(jsonPath("$.data.likedByCurrentBunch").value(false))
+    }
+
+    private fun suspend(bunch: Long) {
+        jdbc.update(
+            "INSERT INTO bunch_suspensions (bunch_id, period, started_at, ends_at) " +
+                "VALUES (?, 'PERMANENT', now(), NULL)",
+            bunch
+        )
+    }
+
+    private fun release(bunch: Long) {
+        jdbc.update("UPDATE bunch_suspensions SET released_at = now() WHERE bunch_id = ?", bunch)
+    }
+
     private fun hiddenPlaces(member: Long, advertisement: Long): List<String> = jdbc.queryForList(
         "SELECT place_external_id FROM feed_advertisement_hides WHERE member_id = ? AND advertisement_id = ? " +
             "ORDER BY place_external_id",
@@ -653,6 +828,7 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         advertisement
     )
 
+    /** The operator edits the advertisement so that it introduces another place. */
     private fun movePlace(advertisement: Long, externalId: String) {
         jdbc.update("UPDATE feed_advertisements SET place_external_id = ? WHERE id = ?", externalId, advertisement)
     }

@@ -15,7 +15,15 @@ data class AdvertisementResponse(
     val place: PlaceDetails,
     val pinned: Boolean,
     val pinId: Long?,
-    val canPin: Boolean
+    val canPin: Boolean,
+    val likeCount: Long,
+    val likedByCurrentBunch: Boolean
+)
+
+data class AdvertisementLikeResponse(
+    val advertisementId: Long,
+    val likeCount: Long,
+    val likedByCurrentBunch: Boolean
 )
 
 data class AdvertisementPlacement(
