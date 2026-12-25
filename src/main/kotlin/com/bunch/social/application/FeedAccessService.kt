@@ -59,8 +59,11 @@ class FeedAccessService(
     }
 
     // Attribution/count filter: private acting bunches need not be followed to leave visible reactions.
-    fun visibleBunchIds(userId: Long, bunchIds: Collection<Long>): Set<Long> {
-        val currentBunchId = socialAccess.current(userId)?.bunch?.id
+    fun visibleBunchIds(userId: Long, bunchIds: Collection<Long>): Set<Long> =
+        visibleBunchIdsForBunch(socialAccess.current(userId)?.bunch?.id, bunchIds)
+
+    // For a caller that has already decided the current bunch: it is not read again, so the answer is for that bunch.
+    fun visibleBunchIdsForBunch(currentBunchId: Long?, bunchIds: Collection<Long>): Set<Long> {
         validateBatch(bunchIds)
         if (bunchIds.isEmpty()) return emptySet()
         return access.visibleBunchIds(currentBunchId, bunchIds)
