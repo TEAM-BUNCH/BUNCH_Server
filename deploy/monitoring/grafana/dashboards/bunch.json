@@ -1,9 +1,9 @@
 {
   "uid": "bunch",
-  "title": "BUNCH",
+  "title": "BUNCH Overview",
   "schemaVersion": 39,
-  "version": 1,
-  "refresh": "15s",
+  "version": 3,
+  "refresh": "5m",
   "timezone": "Asia/Seoul",
   "time": {
     "from": "now-1h",
@@ -26,58 +26,529 @@
   },
   "panels": [
     {
+      "id": 100,
+      "title": "앱 수집 상태 · 외부 가용성 제외  /  API · 관리 경로 제외",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
       "id": 1,
-      "title": "앱 수집 상태",
-      "type": "timeseries",
+      "title": "현재 수집 · 1 정상 / 0 실패",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 8
-      },
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
         },
         "overrides": []
       },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
       "targets": [
         {
           "refId": "A",
-          "expr": "min(up{job=\"bunch\"}) or vector(0)",
-          "legendFormat": "앱 수집 상태"
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(up{job=\"bunch\"})",
+          "legendFormat": "현재 수집 · 1 정상 / 0 실패",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "title": "수집 성공률 · 관측 표본",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg_over_time(up{job=\"bunch\"}[$__range])",
+          "legendFormat": "수집 성공률 · 관측 표본",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
         }
       ]
     },
     {
       "id": 2,
-      "title": "초당 요청 수",
-      "type": "timeseries",
+      "title": "요청 / 초 · 최근 5분",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 12,
-        "h": 8
-      },
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps"
+          "unit": "reqps",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
         },
         "overrides": []
       },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"bunch\",uri!~\"/actuator.*\"}[$__rate_interval]))",
-          "legendFormat": "초당 요청 수"
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"bunch\",uri!~\"/actuator.*\"}[5m]))",
+          "legendFormat": "요청 / 초 · 최근 5분",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "title": "HTTP 2xx 비율 · 선택 기간",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",uri!~\"/actuator.*\",status=~\"2..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",uri!~\"/actuator.*\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",uri!~\"/actuator.*\"}[$__range])) > 0)",
+          "legendFormat": "HTTP 2xx 비율 · 선택 기간",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "title": "시스템 CPU",
+      "type": "gauge",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.75,
+                "color": "orange"
+              },
+              {
+                "value": 0.9,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "system_cpu_usage{job=\"bunch\"}",
+          "legendFormat": "시스템 CPU",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 104,
+      "title": "JVM 힙",
+      "type": "gauge",
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.75,
+                "color": "orange"
+              },
+              {
+                "value": 0.9,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(jvm_memory_used_bytes{job=\"bunch\",area=\"heap\"} > 0) / sum(jvm_memory_max_bytes{job=\"bunch\",area=\"heap\"} > 0)",
+          "legendFormat": "JVM 힙",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 105,
+      "title": "앱 디스크",
+      "type": "gauge",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.75,
+                "color": "orange"
+              },
+              {
+                "value": 0.9,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - disk_free_bytes{job=\"bunch\"} / disk_total_bytes{job=\"bunch\"}",
+          "legendFormat": "앱 디스크",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 106,
+      "title": "DB 커넥션 풀",
+      "type": "gauge",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.75,
+                "color": "orange"
+              },
+              {
+                "value": 0.9,
+                "color": "red"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "hikaricp_connections_active{job=\"bunch\"} / hikaricp_connections_max{job=\"bunch\"}",
+          "legendFormat": "DB 커넥션 풀",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
         }
       ]
     },
@@ -91,7 +562,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -111,7 +582,7 @@
     },
     {
       "id": 4,
-      "title": "응답 시간 p95",
+      "title": "응답 시간 · p95 / p99",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -119,7 +590,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -133,13 +604,958 @@
         {
           "refId": "A",
           "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"bunch\",uri!~\"/actuator.*\"}[$__rate_interval])))",
-          "legendFormat": "응답 시간 p95"
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"bunch\",uri!~\"/actuator.*\"}[$__rate_interval])))",
+          "legendFormat": "p99"
         }
       ]
     },
     {
-      "id": 5,
-      "title": "JVM 힙 사용량",
+      "id": 300,
+      "title": "DB 서버 · 사설망 수집 · PostgreSQL / Redis / 암호화 백업",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 301,
+      "title": "DB 수집",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120))",
+          "legendFormat": "DB 수집",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 302,
+      "title": "PostgreSQL",
+      "type": "stat",
+      "gridPos": {
+        "x": 4,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_postgres_up{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "PostgreSQL",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 303,
+      "title": "Redis",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_redis_up{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "Redis",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 304,
+      "title": "백업 검증",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(1 - min(bunch_db_backup_failed{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "백업 검증",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 305,
+      "title": "예약 타이머",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "이상",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "정상",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_backup_timer_active{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "예약 타이머",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 306,
+      "title": "백업 후 경과",
+      "type": "stat",
+      "gridPos": {
+        "x": 20,
+        "y": 20,
+        "w": 4,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(time() - (min(bunch_db_backup_last_success_seconds{job=\"bunch-db\"}) > 0)) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "백업 후 경과",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 308,
+      "title": "DB CPU",
+      "type": "gauge",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_cpu_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB CPU",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 309,
+      "title": "DB 메모리",
+      "type": "gauge",
+      "gridPos": {
+        "x": 6,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_memory_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 메모리",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 310,
+      "title": "DB 루트 디스크",
+      "type": "gauge",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(bunch_db_disk_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 루트 디스크",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 311,
+      "title": "PostgreSQL 연결",
+      "type": "gauge",
+      "gridPos": {
+        "x": 18,
+        "y": 24,
+        "w": 6,
+        "h": 6
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(100 * min(bunch_db_connections{job=\"bunch-db\"}) / min(bunch_db_max_connections{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "PostgreSQL 연결",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 312,
+      "title": "운영 DB 크기",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_size_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "운영 DB 크기",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 313,
+      "title": "Redis 사용 메모리",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_redis_memory_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "Redis 사용 메모리",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 314,
+      "title": "클라이언트 연결",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_connections{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "클라이언트 연결",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 315,
+      "title": "최대 연결",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 30,
+        "w": 6,
+        "h": 4
+      },
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(bunch_db_max_connections{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "최대 연결",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 316,
+      "title": "DB 서버 자원과 연결 추이",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -147,7 +1563,50 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(min(bunch_db_cpu_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB CPU"
+        },
+        {
+          "refId": "B",
+          "expr": "(min(bunch_db_memory_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 메모리"
+        },
+        {
+          "refId": "C",
+          "expr": "(min(bunch_db_disk_percent{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "DB 루트 디스크"
+        },
+        {
+          "refId": "D",
+          "expr": "(100 * min(bunch_db_connections{job=\"bunch-db\"}) / min(bunch_db_max_connections{job=\"bunch-db\"})) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "PostgreSQL 연결"
+        }
+      ]
+    },
+    {
+      "id": 317,
+      "title": "데이터 용량 추이",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -160,81 +1619,3192 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(jvm_memory_used_bytes{job=\"bunch\",area=\"heap\"})",
-          "legendFormat": "JVM 힙 사용량"
+          "expr": "min(bunch_db_size_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "운영 DB 크기"
         },
         {
           "refId": "B",
-          "expr": "sum(jvm_memory_max_bytes{job=\"bunch\",area=\"heap\"} > 0)",
-          "legendFormat": "최대 힙"
+          "expr": "min(bunch_db_redis_memory_bytes{job=\"bunch-db\"}) and (((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120)) == 1)",
+          "legendFormat": "Redis 사용 메모리"
         }
       ]
     },
     {
-      "id": 6,
-      "title": "Hikari 연결",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 16,
-        "w": 12,
-        "h": 8
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(hikaricp_connections_active{job=\"bunch\"})",
-          "legendFormat": "사용 중"
-        },
-        {
-          "refId": "B",
-          "expr": "sum(hikaricp_connections_idle{job=\"bunch\"})",
-          "legendFormat": "유휴"
-        },
-        {
-          "refId": "C",
-          "expr": "sum(hikaricp_connections_pending{job=\"bunch\"})",
-          "legendFormat": "대기"
-        }
-      ]
-    },
-    {
-      "id": 7,
-      "title": "앱 로그",
-      "type": "logs",
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
+      "id": 107,
+      "title": "JVM 힙 · DB 연결 · 앱 로그",
+      "type": "row",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 42,
         "w": 24,
-        "h": 12
+        "h": 1
       },
-      "targets": [
+      "collapsed": true,
+      "panels": [
         {
-          "refId": "A",
-          "expr": "{service=\"bunch\",environment=\"$environment\"}",
-          "queryType": "range"
+          "id": 5,
+          "title": "JVM 힙 사용량",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(jvm_memory_used_bytes{job=\"bunch\",area=\"heap\"})",
+              "legendFormat": "JVM 힙 사용량"
+            },
+            {
+              "refId": "B",
+              "expr": "sum(jvm_memory_max_bytes{job=\"bunch\",area=\"heap\"} > 0)",
+              "legendFormat": "최대 힙"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "Hikari 연결",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 43,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(hikaricp_connections_active{job=\"bunch\"})",
+              "legendFormat": "사용 중"
+            },
+            {
+              "refId": "B",
+              "expr": "sum(hikaricp_connections_idle{job=\"bunch\"})",
+              "legendFormat": "유휴"
+            },
+            {
+              "refId": "C",
+              "expr": "sum(hikaricp_connections_pending{job=\"bunch\"})",
+              "legendFormat": "대기"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "앱 로그",
+          "type": "logs",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 24,
+            "h": 12
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "{service=\"bunch\",environment=\"$environment\"}",
+              "queryType": "range"
+            }
+          ],
+          "options": {
+            "showTime": false,
+            "sortOrder": "Descending",
+            "enableLogDetails": true,
+            "wrapLogMessage": true
+          }
         }
-      ],
-      "options": {
-        "showTime": false,
-        "sortOrder": "Descending",
-        "enableLogDetails": true,
-        "wrapLogMessage": true
-      }
+      ]
+    },
+    {
+      "id": 201,
+      "title": "활성 슬롯 · 실행 시간과 수집 추이",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 43,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 204,
+          "title": "앱 실행 시간",
+          "type": "stat",
+          "gridPos": {
+            "x": 0,
+            "y": 44,
+            "w": 12,
+            "h": 4
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "process_uptime_seconds{job=\"bunch\"}",
+              "legendFormat": "앱 실행 시간",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 205,
+          "title": "마지막 수집 시점부터",
+          "type": "stat",
+          "gridPos": {
+            "x": 12,
+            "y": 44,
+            "w": 12,
+            "h": 4
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "time() - timestamp(up{job=\"bunch\"})",
+              "legendFormat": "마지막 수집 시점부터",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 206,
+          "title": "수집 성공 여부",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "up{job=\"bunch\"}",
+              "legendFormat": "up",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 207,
+          "title": "수집 지연",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 48,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "scrape_duration_seconds{job=\"bunch\"}",
+              "legendFormat": "scrape",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 208,
+          "title": "수집 표본",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 48,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "scrape_samples_scraped{job=\"bunch\"}",
+              "legendFormat": "전체",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "scrape_series_added{job=\"bunch\"}",
+              "legendFormat": "신규 시계열",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 209,
+      "title": "프로세스와 앱에서 보이는 시스템 자원",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 210,
+          "title": "CPU 사용률",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 45,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "process_cpu_usage{job=\"bunch\"}",
+              "legendFormat": "JVM",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "system_cpu_usage{job=\"bunch\"}",
+              "legendFormat": "시스템",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 211,
+          "title": "시스템 부하와 CPU 수",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 45,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "system_load_average_1m{job=\"bunch\"}",
+              "legendFormat": "부하 1분",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "system_cpu_count{job=\"bunch\"}",
+              "legendFormat": "CPU",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 212,
+          "title": "파일 디스크립터 사용률",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 45,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "process_files_open_files{job=\"bunch\"} / process_files_max_files{job=\"bunch\"}",
+              "legendFormat": "사용률",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 213,
+          "title": "디스크 공간",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 53,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "disk_free_bytes{job=\"bunch\"}",
+              "legendFormat": "여유",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "disk_total_bytes{job=\"bunch\"}",
+              "legendFormat": "전체",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 214,
+          "title": "디스크 사용률",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 53,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "1 - disk_free_bytes{job=\"bunch\"} / disk_total_bytes{job=\"bunch\"}",
+              "legendFormat": "사용률",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 215,
+          "title": "앱 기동 소요 시간",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 53,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "application_started_time_seconds{job=\"bunch\"}",
+              "legendFormat": "시작",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "application_ready_time_seconds{job=\"bunch\"}",
+              "legendFormat": "준비",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 216,
+      "title": "JVM · 메모리와 GC",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 217,
+          "title": "힙",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 46,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(jvm_memory_used_bytes{job=\"bunch\",area=\"heap\"} > 0)",
+              "legendFormat": "used",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(jvm_memory_committed_bytes{job=\"bunch\",area=\"heap\"} > 0)",
+              "legendFormat": "committed",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(jvm_memory_max_bytes{job=\"bunch\",area=\"heap\"} > 0)",
+              "legendFormat": "max",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 218,
+          "title": "힙 사용률",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 46,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum(jvm_memory_used_bytes{job=\"bunch\",area=\"heap\"} > 0) / sum(jvm_memory_max_bytes{job=\"bunch\",area=\"heap\"} > 0)",
+              "legendFormat": "현재",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_memory_usage_after_gc{job=\"bunch\"}",
+              "legendFormat": "GC 이후 {{pool}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 219,
+          "title": "메모리 풀",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 46,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_memory_used_bytes{job=\"bunch\"}",
+              "legendFormat": "{{area}} · {{id}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 220,
+          "title": "버퍼 사용량",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 54,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_buffer_memory_used_bytes{job=\"bunch\"}",
+              "legendFormat": "{{id}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 221,
+          "title": "할당과 승격 · 5분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 54,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(jvm_gc_memory_allocated_bytes_total{job=\"bunch\"}[5m])",
+              "legendFormat": "allocated",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(jvm_gc_memory_promoted_bytes_total{job=\"bunch\"}[5m])",
+              "legendFormat": "promoted",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 222,
+          "title": "GC 오버헤드",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 54,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_gc_overhead{job=\"bunch\"}",
+              "legendFormat": "GC",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 223,
+          "title": "초당 GC 정지 횟수 · 5분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 62,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(jvm_gc_pause_seconds_count{job=\"bunch\"}[5m])",
+              "legendFormat": "{{gc}} · {{cause}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 224,
+          "title": "평균 GC 정지 · 5분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 62,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(jvm_gc_pause_seconds_sum{job=\"bunch\"}[5m]) / (rate(jvm_gc_pause_seconds_count{job=\"bunch\"}[5m]) > 0)",
+              "legendFormat": "{{gc}} · {{cause}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 225,
+          "title": "최대 GC 정지 · 최근값",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 62,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_gc_pause_seconds_max{job=\"bunch\"}",
+              "legendFormat": "{{gc}} · {{cause}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 226,
+      "title": "스레드와 작업 대기열",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 227,
+          "title": "JVM 스레드",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 47,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_threads_live_threads{job=\"bunch\"}",
+              "legendFormat": "live",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_threads_daemon_threads{job=\"bunch\"}",
+              "legendFormat": "daemon",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_threads_peak_threads{job=\"bunch\"}",
+              "legendFormat": "peak",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 228,
+          "title": "상태별 스레드",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 47,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "jvm_threads_states_threads{job=\"bunch\"}",
+              "legendFormat": "{{state}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 229,
+          "title": "초당 생성 스레드 · 5분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 47,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(jvm_threads_started_threads_total{job=\"bunch\"}[5m])",
+              "legendFormat": "생성",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 230,
+          "title": "실행 중",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 55,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "executor_active_threads{job=\"bunch\"}",
+              "legendFormat": "{{name}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 231,
+          "title": "대기 작업",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 55,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "executor_queued_tasks{job=\"bunch\"}",
+              "legendFormat": "{{name}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 232,
+          "title": "풀 크기",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 55,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "executor_pool_size_threads{job=\"bunch\"}",
+              "legendFormat": "{{name}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 233,
+      "title": "DB · Hikari 연결 풀 · 앱 기준",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 234,
+          "title": "연결 현황",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_active{job=\"bunch\"}",
+              "legendFormat": "active",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_idle{job=\"bunch\"}",
+              "legendFormat": "idle",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_max{job=\"bunch\"}",
+              "legendFormat": "max",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_min{job=\"bunch\"}",
+              "legendFormat": "min",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 235,
+          "title": "풀 사용률",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 48,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              },
+              "max": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_active{job=\"bunch\"} / hikaricp_connections_max{job=\"bunch\"}",
+              "legendFormat": "{{pool}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 236,
+          "title": "연결 대기 요청",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 48,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_pending{job=\"bunch\"}",
+              "legendFormat": "{{pool}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 237,
+          "title": "획득 대기",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 56,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(hikaricp_connections_acquire_seconds_sum{job=\"bunch\"}[5m]) / (rate(hikaricp_connections_acquire_seconds_count{job=\"bunch\"}[5m]) > 0)",
+              "legendFormat": "평균 5분",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_acquire_seconds_max{job=\"bunch\"}",
+              "legendFormat": "최대 최근값",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 238,
+          "title": "연결 점유",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 56,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(hikaricp_connections_usage_seconds_sum{job=\"bunch\"}[5m]) / (rate(hikaricp_connections_usage_seconds_count{job=\"bunch\"}[5m]) > 0)",
+              "legendFormat": "평균 5분",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_usage_seconds_max{job=\"bunch\"}",
+              "legendFormat": "최대 최근값",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 239,
+          "title": "연결 생성",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 56,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(hikaricp_connections_creation_seconds_sum{job=\"bunch\"}[5m]) / (rate(hikaricp_connections_creation_seconds_count{job=\"bunch\"}[5m]) > 0)",
+              "legendFormat": "평균 5분",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "hikaricp_connections_creation_seconds_max{job=\"bunch\"}",
+              "legendFormat": "최대 최근값",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 240,
+          "title": "연결 시간 초과 · 30분 추정",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 64,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "increase(hikaricp_connections_timeout_total{job=\"bunch\"}[30m])",
+              "legendFormat": "{{pool}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 241,
+          "title": "초당 연결 획득 · 5분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 64,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(hikaricp_connections_acquire_seconds_count{job=\"bunch\"}[5m])",
+              "legendFormat": "{{pool}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 242,
+          "title": "초당 연결 생성 · 5분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 64,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "rate(hikaricp_connections_creation_seconds_count{job=\"bunch\"}[5m])",
+              "legendFormat": "{{pool}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 243,
+      "title": "Redis · Lettuce 명령 · 선택 기간 상위 10개",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 244,
+          "title": "호출 수",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 0,
+            "y": 49,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, sum by (command) (increase(lettuce_command_completion_seconds_count{job=\"bunch\"}[$__range])) > 0)",
+              "legendFormat": "{{command}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 245,
+          "title": "평균 시간",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 8,
+            "y": 49,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, sum by (command) (increase(lettuce_command_completion_seconds_sum{job=\"bunch\"}[$__range])) / (sum by (command) (increase(lettuce_command_completion_seconds_count{job=\"bunch\"}[$__range])) > 0))",
+              "legendFormat": "{{command}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 246,
+          "title": "최대 시간 · 관측값",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 16,
+            "y": 49,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, max by (command) (max_over_time(lettuce_command_completion_seconds_max{job=\"bunch\"}[$__range])) > 0)",
+              "legendFormat": "{{command}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 247,
+      "title": "Spring Data · 저장소 호출 · 선택 기간 상위 10개",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 248,
+          "title": "호출 수",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 0,
+            "y": 50,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, sum by (repository,method) (increase(spring_data_repository_invocations_seconds_count{job=\"bunch\"}[$__range])) > 0)",
+              "legendFormat": "{{repository}} · {{method}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 249,
+          "title": "평균 시간",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 8,
+            "y": 50,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, sum by (repository,method) (increase(spring_data_repository_invocations_seconds_sum{job=\"bunch\"}[$__range])) / (sum by (repository,method) (increase(spring_data_repository_invocations_seconds_count{job=\"bunch\"}[$__range])) > 0))",
+              "legendFormat": "{{repository}} · {{method}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 250,
+          "title": "최대 시간 · 관측값",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 16,
+            "y": 50,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, max by (repository,method) (max_over_time(spring_data_repository_invocations_seconds_max{job=\"bunch\"}[$__range])) > 0)",
+              "legendFormat": "{{repository}} · {{method}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 251,
+      "title": "예약 작업 · 선택 기간 상위 10개",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 252,
+          "title": "호출 수",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 0,
+            "y": 51,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, sum by (code_namespace,code_function) (increase(tasks_scheduled_execution_seconds_count{job=\"bunch\"}[$__range])) > 0)",
+              "legendFormat": "{{code_namespace}} · {{code_function}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 253,
+          "title": "평균 시간",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 8,
+            "y": 51,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, sum by (code_namespace,code_function) (increase(tasks_scheduled_execution_seconds_sum{job=\"bunch\"}[$__range])) / (sum by (code_namespace,code_function) (increase(tasks_scheduled_execution_seconds_count{job=\"bunch\"}[$__range])) > 0))",
+              "legendFormat": "{{code_namespace}} · {{code_function}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        },
+        {
+          "id": 254,
+          "title": "최대 시간 · 관측값",
+          "type": "bargauge",
+          "gridPos": {
+            "x": 16,
+            "y": 51,
+            "w": 8,
+            "h": 10
+          },
+          "description": "선택 기간 전체 추정치. 표본이 적으면 순위와 백분위가 크게 변합니다.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "continuous-BlPu"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false,
+              "fields": ""
+            },
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "graphMode": "none",
+            "colorMode": "value"
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "topk(10, max by (code_namespace,code_function) (max_over_time(tasks_scheduled_execution_seconds_max{job=\"bunch\"}[$__range])) > 0)",
+              "legendFormat": "{{code_namespace}} · {{code_function}}",
+              "instant": true,
+              "range": false,
+              "queryType": "instant"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 255,
+      "title": "처리 결과 · 30분 이동 추정치",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 256,
+          "title": "저장소",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 52,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (state) (increase(spring_data_repository_invocations_seconds_count{job=\"bunch\"}[30m]))",
+              "legendFormat": "{{state}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 257,
+          "title": "예약 작업",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 52,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (outcome) (increase(tasks_scheduled_execution_seconds_count{job=\"bunch\"}[30m]))",
+              "legendFormat": "{{outcome}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 258,
+          "title": "인가 결정",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 52,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "sum by (spring_security_authorization_decision) (increase(spring_security_authorizations_seconds_count{job=\"bunch\"}[30m]))",
+              "legendFormat": "{{spring_security_authorization_decision}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 259,
+      "title": "로그 · 원문 제외 · Loki는 양쪽 슬롯 합산 · 요청 로그가 없으면 공백",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 260,
+          "title": "Logback 이벤트 · 30분 추정",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 53,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "increase(logback_events_total{job=\"bunch\"}[30m])",
+              "legendFormat": "{{level}}",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 261,
+          "title": "Loki 요청 종료 · 30분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 8,
+            "y": 53,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum(count_over_time({service=\"bunch\",environment=\"prod\"} |= \"[REQ END]\" [30m]))",
+              "legendFormat": "전체",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        },
+        {
+          "id": 262,
+          "title": "Loki 오류 응답 · 30분",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 16,
+            "y": 53,
+            "w": 8,
+            "h": 8
+          },
+          "description": "",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "noValue": "—",
+              "min": 0,
+              "color": {
+                "mode": "palette-classic"
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "maxDataPoints": 180,
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum(count_over_time({service=\"bunch\",environment=\"prod\"} |= \"[REQ END]\" |~ \" status=4[0-9]{2}( |$)\" [30m])) or (0 * sum(count_over_time({service=\"bunch\",environment=\"prod\"} |= \"[REQ END]\" [30m])))",
+              "legendFormat": "4xx",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum(count_over_time({service=\"bunch\",environment=\"prod\"} |= \"[REQ END]\" |~ \" status=5[0-9]{2}( |$)\" [30m])) or (0 * sum(count_over_time({service=\"bunch\",environment=\"prod\"} |= \"[REQ END]\" [30m])))",
+              "legendFormat": "5xx",
+              "instant": false,
+              "range": true,
+              "queryType": "range"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "tags": [
+    "BUNCH",
+    "Overview"
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "BUNCH Overview",
+      "url": "/d/bunch",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH API",
+      "url": "/d/bunch-http",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Business",
+      "url": "/d/bunch-runtime",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Product",
+      "url": "/d/bunch-product",
+      "keepTime": true
     }
   ]
 }

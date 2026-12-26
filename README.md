@@ -1,33 +1,46 @@
-# BUNCH Server
+<p align="center">
+  <img src="docs/images/bunch-presentation.png" width="100%" alt="BUNCH 발표 표지 · 친구들과 함께 만든 사진 기록">
+</p>
 
-> **가까운 사람들이 찍은 사진을 공동 사진함에 모으고, 경험 단위의 번들(Bundle)을 함께 완성해 그룹의 기록과 캐릭터(뭉치)를 쌓아가는 그룹 아카이빙 서비스**
+<h1 align="center">BUNCH Server</h1>
 
-![Kotlin](https://img.shields.io/badge/Kotlin-1.9.25-7F52FF?logo=kotlin&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.4-6DB33F?logo=springboot&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
-![WebSocket STOMP](https://img.shields.io/badge/WebSocket-STOMP-010101)
+<p align="center">
+  친구들이 각자 찍은 사진을 한곳에 모아, 함께 편집하고 발행하는 그룹 아카이빙 서비스
+</p>
 
-![BUNCH Service Cover](docs/images/bunch-cover.jpg)
+<p align="center">
+  <a href="#서비스-둘러보기">서비스 둘러보기</a> ·
+  <a href="#시스템-아키텍처">아키텍처</a> ·
+  <a href="#기술-스택">기술 스택</a> ·
+  <a href="#로컬-실행-및-검증">로컬 실행</a> ·
+  <a href="#기준-문서">문서</a>
+</p>
 
-## 프로젝트 소개
+## 서비스 둘러보기
 
-**BUNCH**는 가까운 친구·크루·모임 단위의 **번치(Bunch)**를 만들어 각자 찍은 사진을 하나의 공동 사진함에 모으고, 실시간 공동 편집을 거쳐 경험 단위의 게시물인 **번들(Bundle)**을 함께 발행하는 그룹 아카이빙 플랫폼입니다.
+친구들과 만든 그룹을 **번치**, 한 번의 모임을 사진과 코멘트로 엮은 기록을 **번들**이라고 부릅니다. 같은 날 찍은 사진을 모아 번들을 추천하고, 여러 명이 하나의 초안을 함께 편집할 수 있습니다.
 
-- **대상 클라이언트**: WebView로 감싼 iOS 앱(`Expo / WKWebView`), Next.js Web BFF(`/api/*`), Vite 기반 Admin 웹 및 공개 웹 초대장
-- **핵심 사용자 흐름**:
-  ```text
-  사진 업로드 (공동 사진함)
-    → 직접 선택 또는 추천 번들(Bundle Candidate) 적용
-    → 실시간 공동 편집 (Bundle Draft · Automerge CRDT & WebSocket/STOMP)
-    → 참여 멤버별 코멘트 작성 후 발행
-    → 번치 뭉치(Stage) 성장 & 공개 피드 연결
-  ```
-- **저장소**: [Kusitms-34th-Bunch/BUNCH_Server](https://github.com/Kusitms-34th-Bunch/BUNCH_Server)
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/photo-box.png" alt="멤버들이 올린 사진이 날짜별로 모인 공동 사진함"></td>
+    <td width="50%"><img src="docs/images/bundle-recommendation.png" alt="함께 찍은 사진을 모아 제안하는 추천 번들"></td>
+  </tr>
+  <tr>
+    <td><strong>01　공동 사진함</strong><br>같은 파일을 여러 명이 올려도 사진은 한 장으로 합치고 업로더를 모두 기록합니다.</td>
+    <td><strong>02　번들 추천</strong><br>사진의 촬영 날짜와 위치를 바탕으로 함께 묶을 사진을 제안합니다.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/bundle-pick.png" alt="사진에 반응을 남기고 다른 멤버의 픽을 확인하는 화면"></td>
+    <td><img src="docs/images/feed.png" alt="다른 번치가 공개한 장소와 기록을 탐색하는 피드"></td>
+  </tr>
+  <tr>
+    <td><strong>03　함께 편집하기</strong><br>마음에 드는 사진을 픽하고 각자의 코멘트를 남겨 하나의 번들을 완성합니다.</td>
+    <td><strong>04　피드 탐색</strong><br>다른 번치가 공개한 기록을 둘러보고 다음에 가고 싶은 장소를 저장합니다.</td>
+  </tr>
+</table>
 
----
-
-## 주요 기능
+<details>
+<summary><strong>기능별 서버 패키지와 구현 방식</strong></summary>
 
 | 영역 | 패키지 | 핵심 기능 |
 | --- | --- | --- |
@@ -39,31 +52,36 @@
 | **알림 · 푸시 · 비동기** | `notification`, `push`, `global/job` | 앱 내 알림 및 APNs HTTP/2 푸시(딥링크 포함), 외부 큐 없이 DB 기반 `async_jobs` 점유·재시도 워커로 후처리 및 푸시 복구 |
 | **운영 관리 · 안전** | `admin`, `report`, `global` | 관리자 인증·신고 접수/조치·번치/회원 이용 정지 및 푸시 알림, 불변 금칙어 사전 검사(`profanity`) |
 
----
+</details>
 
 ## 시스템 아키텍처
 
-![BUNCH System Architecture](docs/images/system-architecture.png)
+[![BUNCH 개발·운영 서버 구성과 배포, 인증, 모니터링 경로](docs/images/system-architecture.png)](docs/images/system-architecture.png)
 
-- **CI/CD & 무중단 롤아웃**
-  - GitHub `dev` / `main` 푸시 및 PR 시 GitHub Actions에서 PostgreSQL 16 · Redis 7 서비스 컨테이너 기반 빌드·통합 테스트 및 Compose 검증(`deploy/validate_compose.sh`) 수행
-  - 앱 빌드 입력 변경 시 GHCR에 `latest` 및 전체 커밋 SHA 태그를 게시하고, `deploy` 잡이 GitHub Environments(`dev` / `prod`) · Tailscale SSH 키 인증을 통해 `dev`(홈서버 `~/dev`)와 `main`(운영 앱 서버 `~/prod`)에 자동 배포(Nginx Blue/Green 전환)
-- **인프라 & 트래픽 경로**
-  - Monorepo 클라이언트(iOS App · Next.js Web BFF · Vite Admin) → Cloudflare HTTPS/WSS → `cloudflared` Tunnel → Nginx → Spring Boot API(`8080`)
-  - 운영 앱 서버는 VPC 사설망으로 분리된 DB 서버(PostgreSQL 16 TLS + Redis 7 인증)에 연결하고, 홈서버 개발 환경은 로컬 DB·Redis로 독립 운영하며, Cloudflare R2 Private Bucket 및 APNs HTTP/2 푸시와 연동
-- **인증 흐름 (Native SDK + OIDC)**
-  - iOS 네이티브 SDK(Kakao / Google / Apple)에서 발급받은 ID Token을 `POST /api/v1/auth/{provider}/login`으로 전달 → 서버가 제공자 JWKS로 서명·클레임 검증 → Redis 세션 생성 및 Access/Refresh JWT 발급
-- **관측성 & 알림**
-  - API 포트(`8080`)와 내부 관리 포트(`8081`, `/actuator/health`·`/actuator/prometheus`) 분리
-  - Alloy → Loki(요청 로그), Prometheus(메트릭), Grafana 대시보드 통합 조회 및 5xx·수집 중단 감지 시 Discord Webhook 알림 전송
+[전체 구성도 확대](docs/images/system-architecture.png) · [블루그린 배포](deploy/blue-green/README.md) · [모니터링 명세](docs/specs/monitoring.md)
 
----
+| 구간 | 서버가 처리하는 일 |
+| --- | --- |
+| 요청과 인증 | iOS 앱, Next.js BFF, 관리자 웹의 요청을 Cloudflare Tunnel과 Nginx를 거쳐 Spring Boot로 전달합니다. 소셜 로그인은 OIDC ID 토큰을 검증하고 Redis에서 세션을 관리합니다. |
+| 사진과 공동 편집 | 비공개 R2 버킷에 사진과 썸네일을 저장합니다. 제목 변경은 Automerge로 병합하고, WebSocket과 STOMP로 편집 상태를 전달합니다. |
+| 환경 분리 | 가비아 운영 앱은 사설망으로 별도 DB 서버의 PostgreSQL과 Redis에 연결합니다. N100 홈서버에는 개발 앱과 전용 저장소를 함께 둡니다. |
+| 배포 | 앱 빌드 대상이 바뀌면 GitHub Actions가 GHCR에 이미지를 게시합니다. Tailscale을 통해 SSH로 접속해 해당 커밋의 이미지를 띄우고, 준비 상태를 확인한 뒤 Nginx 경로를 전환합니다. |
+| 운영 | Grafana에서 Prometheus 지표와 Loki 로그를 조회합니다. 앱과 DB 수집 중단, 백업 실패, DB 자원 부족은 Discord로 알립니다. |
+
+### 서버 설계에서 다룬 문제
+
+- **사진 전송 도중 사용자가 앱을 닫으면?** 서명 URL로 업로드한 객체를 서버가 다시 확인하고, 완료 요청이 누락된 세션도 후속 작업으로 처리합니다. [사진 업로드 계약](docs/specs/photo-box.md)
+- **여러 명이 동시에 번들 제목을 바꾸면?** 제목은 문자 단위 변경을 병합하고, 사진과 장소는 각 항목의 ID를 기준으로 편집합니다. [공동 편집 계약](docs/specs/bundle.md)
+- **새 버전이 전환 직후 응답하지 않으면?** Nginx 경로를 전환한 뒤 35초 동안 응답을 반복 확인합니다. 검증에 실패하면 이전 슬롯으로 경로를 복원합니다. [배포 코드](deploy/blue-green/deploy.py)
 
 ## 데이터베이스 설계 (ERD)
 
+<details>
+<summary><strong>ERD와 도메인별 테이블 보기</strong></summary>
+
 ![BUNCH Database ERD](docs/images/erd.jpg)
 
-PostgreSQL 16 + Flyway 마이그레이션(`V1`~`V70`)과 JPA `validate` 전략으로 스키마 정합성을 관리합니다.
+PostgreSQL 16 + Flyway 마이그레이션과 JPA `validate` 전략으로 스키마 정합성을 관리합니다.
 
 - **계정 · 인증**: `members`, `external_identity`, `member_consents`
 - **번치 · 멤버십 · 관계**: `bunches`, `bunch_memberships`, `bunch_invitations`, `bunch_follows`, `bunch_blocks`, `bunch_action_requests`, `bunch_access_notices`, `bunch_report_windows`, `bunch_profile_reports`
@@ -72,7 +90,7 @@ PostgreSQL 16 + Flyway 마이그레이션(`V1`~`V70`)과 JPA `validate` 전략�
 - **피드 · 소셜 · 운영**: `social_bundle_likes`, `social_comments`, `social_content_reports`, `feed_content_hides`, `feed_advertisements`, `feed_advertisement_hides`, `admin_accounts`
 - **알림 · 푸시 · 비동기 작업**: `notifications`, `push_devices`, `push_preferences`, `push_jobs`, `async_jobs`
 
----
+</details>
 
 ## 기술 스택
 
@@ -89,6 +107,9 @@ PostgreSQL 16 + Flyway 마이그레이션(`V1`~`V70`)과 JPA `validate` 전략�
 ---
 
 ## 프로젝트 구조
+
+<details>
+<summary><strong>소스와 배포 디렉터리 보기</strong></summary>
 
 루트 단일 Gradle 모듈(`com.bunch`) 구조로, 기능 도메인은 `api / api.dto / application / domain / infra` 계층을 따르고 공통 기술 처리는 `global`에 둡니다.
 
@@ -125,12 +146,12 @@ BUNCH_Server/
     │   ├── image/                  # 공용 이미지 자산 · 커밋 후 정리
     │   └── global/                 # config / security / oidc / redis / image / job / profanity 등
     ├── main/resources/
-    │   ├── db/migration/           # Flyway SQL (V1 ~ V70)
+    │   ├── db/migration/           # Flyway SQL
     │   └── profanity/              # 번들 기본 금칙어 사전 및 SOURCES.md
     └── test/kotlin/com/bunch/      # 도메인별 통합 · 회귀 테스트
 ```
 
----
+</details>
 
 ## 로컬 실행 및 검증
 
@@ -225,7 +246,7 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
 - k6 기반 조회 API 로컬 부하 테스트 준비·기준은 [로컬 부하 테스트 안내](loadtest/README.md)를 따릅니다.
 
 #### 운영 모니터링 및 Compose 검증
-운영 앱 Compose(`deploy/compose.yaml`)는 관리 포트(`8081`)를 외부에 공개하지 않으며, 최근 1분 5xx 로그 1건 이상 및 메트릭 수집 중단(1분 유지) 시 Discord로 알립니다. 설정 변경 시 Docker 환경에서 아래 스크립트로 검증합니다.
+운영 앱의 관리 포트(`8081`)는 내부 전용입니다. Grafana는 앱 규칙 2개와 DB·백업 규칙 10개를 평가합니다. [운영 점검 절차](docs/infra-handoff.md)에서 알림과 복구 방법을 확인할 수 있습니다. 설정 변경 시 Docker 환경에서 아래 스크립트로 검증합니다.
 
 ```bash
 test -f deploy/.env || cp deploy/.env.example deploy/.env
@@ -235,7 +256,7 @@ python3 deploy/monitoring/smoke_test.py
 ```
 
 #### CI 및 자동 배포 동작
-- **경로 감지**: 문서만 변경하면 빌드·테스트·배포를 건너뛰며, 앱 이미지 빌드 입력 변경 시 `deploy` 잡이 GitHub Environments(`dev` / `prod`)와 Tailscale SSH 키 인증을 통해 홈서버(`~/dev`)와 운영 앱 서버(`~/prod`)에 해당 커밋 SHA 이미지로 자동 배포합니다.
+- **경로 감지**: 문서만 변경하면 빌드·테스트·배포를 건너뛰며, 앱 이미지 빌드 입력 변경 시 `deploy` 잡이 GitHub Environments(`dev` / `prod`)와 Tailscale 네트워크와 SSH 키 인증을 통해 홈서버(`~/dev`)와 운영 앱 서버(`~/prod`)에 해당 커밋 SHA 이미지로 자동 배포합니다.
 - **기반 출처**: [springboot-kotlin-initial-template](https://github.com/wingwogus/springboot-kotlin-initial-template)의 `auth-kakao-sdk-oidc-app` 브랜치를 바탕으로 공통 기반을 분리했습니다.
 
 </details>

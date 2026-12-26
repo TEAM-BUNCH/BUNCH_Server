@@ -25,6 +25,7 @@ import com.bunch.notification.application.NotificationService
 import com.bunch.push.application.PushDeviceService
 import com.bunch.push.application.PushPreferenceService
 import com.bunch.report.application.ReportSnapshotRecorder
+import com.bunch.social.application.BunchRecentSearchService
 import com.bunch.report.domain.MemberSuspensionRepository
 import com.bunch.social.application.SocialCommentService
 import jakarta.persistence.EntityManager
@@ -53,6 +54,7 @@ class MemberWithdrawalService(
     private val pushPreferences: PushPreferenceService,
     private val notifications: NotificationService,
     private val accessNotices: BunchAccessNoticeService,
+    private val recentSearches: BunchRecentSearchService,
     private val reportSnapshots: ReportSnapshotRecorder,
     private val suspensions: MemberSuspensionRepository,
     private val imageAssets: ImageAssetService,
@@ -124,6 +126,7 @@ class MemberWithdrawalService(
         pushPreferences.removeAllOf(memberId)
         notifications.removeAllOf(memberId)
         accessNotices.removeAllOf(memberId)
+        recentSearches.removeAllOf(memberId)
         actionRequests.deleteByMemberId(memberId)
         identities.deleteByMemberId(memberId)
         consents.deleteByMemberId(memberId)

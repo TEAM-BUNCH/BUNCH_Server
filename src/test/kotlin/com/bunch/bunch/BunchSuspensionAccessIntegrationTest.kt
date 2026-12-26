@@ -190,6 +190,26 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `recent searches are not kept or removed in the name of a suspended current bunch`() {
+        val scene = scene()
+        val kept = "/api/v1/bunches/recent-searches/${scene.outsiderBunch}"
+        val all = "/api/v1/bunches/recent-searches"
+        bunches.updateLastUsed(scene.mate, scene.bunch)
+        send(scene.mate, HttpMethod.PUT, kept).andExpect(status().isOk)
+
+        suspend(scene.bunch)
+
+        send(scene.mate, HttpMethod.PUT, kept).refused(ErrorCode.BUNCH_SUSPENDED)
+        send(scene.mate, HttpMethod.DELETE, kept).refused(ErrorCode.BUNCH_SUSPENDED)
+        send(scene.mate, HttpMethod.DELETE, all).refused(ErrorCode.BUNCH_SUSPENDED)
+        assertThat(count("bunch_recent_searches")).isEqualTo(1)
+
+        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.own}/last-used").andExpect(status().isOk)
+        send(scene.mate, HttpMethod.PUT, kept).andExpect(status().isOk)
+        send(scene.mate, HttpMethod.DELETE, all).andExpect(status().isOk)
+    }
+
+    @Test
     fun `no draft of a suspended bunch is watched in real time`() {
         val scene = scene()
         val topic = "/topic/bunches/${scene.bunch}/bundles/${scene.draft}"
