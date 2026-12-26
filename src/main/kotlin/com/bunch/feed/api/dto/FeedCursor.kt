@@ -26,5 +26,11 @@ data class FeedCursor(
          * are added past this. FeedCursorCodecTest holds the bound with ids of that length.
          */
         const val MAX_SHOWN_ADS = 100
+
+        /**
+         * The most bundles one response can carry: a page of up to 50 plus the just-uploaded ones shown first
+         * (FeedFreshBundleService). The advertisement slots and the cursor's running count are checked against it.
+         */
+        const val MAX_BUNDLES_PER_RESPONSE = 100
     }
 }
