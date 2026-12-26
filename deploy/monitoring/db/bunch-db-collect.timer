@@ -1,0 +1,10 @@
+[Unit]
+Description=BUNCH DB periodic metrics
+
+[Timer]
+OnBootSec=10s
+OnUnitActiveSec=20s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -18,7 +18,8 @@ class JwtAuthenticationFilter(
     private val tokenProvider: TokenProvider,
     private val sessions: RefreshTokenRepository,
     private val objectMapper: ObjectMapper,
-    private val suspensions: MemberSuspensionCheck
+    private val suspensions: MemberSuspensionCheck,
+    private val owners: BunchOwnerCheck
 ) : OncePerRequestFilter() {
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -54,7 +55,11 @@ class JwtAuthenticationFilter(
                 val suspension: Any?
                 try {
                     active = sessions.isActive(sessionId, memberId)
-                    suspension = if (active && !passesSuspension(request)) suspensions.active(memberId) else null
+                    suspension = if (active && !passesSuspension(request)) {
+                        suspensions.active(memberId)?.takeUnless { permitsHandover(request, memberId) }
+                    } else {
+                        null
+                    }
                 } catch (_: DataAccessException) {
                     refuse(response, ErrorCode.AUTH_SESSION_UNAVAILABLE)
                     return
@@ -75,6 +80,17 @@ class JwtAuthenticationFilter(
             }
         }
         filterChain.doFilter(request, response)
+    }
+
+    private fun permitsHandover(request: HttpServletRequest, memberId: Long): Boolean {
+        val route = when (request.method) {
+            "GET" -> MEMBERSHIPS
+            "POST" -> OWNER_TRANSFER
+            else -> return false
+        }
+        val bunchId = route.matchEntire(request.requestURI)?.groupValues?.get(1)?.toLongOrNull()
+            ?: return false
+        return owners.isActiveOwner(memberId, bunchId)
     }
 
     // An already-authenticated suspended member may read their suspension, log out, or withdraw.
@@ -104,6 +120,8 @@ class JwtAuthenticationFilter(
     }
 
     private companion object {
+        val MEMBERSHIPS = Regex("/api/v1/bunches/([1-9][0-9]{0,18})/memberships")
+        val OWNER_TRANSFER = Regex("/api/v1/bunches/([1-9][0-9]{0,18})/owner-transfer")
         const val AUTH_PATH = "/api/v1/auth/"
         const val LOGOUT_PATH = "${AUTH_PATH}logout"
         const val REISSUE_PATH = "${AUTH_PATH}reissue"
