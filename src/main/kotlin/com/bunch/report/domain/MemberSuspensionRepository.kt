@@ -35,11 +35,11 @@ class MemberSuspensionRepository(
         Boolean::class.java
     )!!
 
-    fun exists(memberId: Long): Boolean = jdbc.queryForObject(
-        "SELECT EXISTS (SELECT 1 FROM members WHERE id = :id)",
-        MapSqlParameterSource("id", memberId),
-        Boolean::class.java
-    )!!
+    /** Whether the member has withdrawn, or null when there is no such member. */
+    fun isWithdrawn(memberId: Long): Boolean? = jdbc.query(
+        "SELECT account_status = 'WITHDRAWN' FROM members WHERE id = :id",
+        MapSqlParameterSource("id", memberId)
+    ) { row, _ -> row.getBoolean(1) }.singleOrNull()
 
     /** Suspends a member from [startedAt]. A suspension of them that is over by its time but not closed is closed. */
     fun suspend(

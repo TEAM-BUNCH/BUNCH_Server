@@ -24,9 +24,9 @@ class AdminMemberSuspensionService(
         adminId: Long,
         memberId: Long
     ) {
-        if (!suspensions.exists(memberId)) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        val withdrawn = suspensions.isWithdrawn(memberId) ?: throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
         // The record of a member who withdrew is only read; it is kept until it is destroyed (9.2.3, 9.2.4).
-        if (!suspensions.isActiveAccount(memberId)) throw BusinessException(ErrorCode.REPORT_STATE_CONFLICT)
+        if (withdrawn) throw BusinessException(ErrorCode.REPORT_STATE_CONFLICT)
 
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val suspensionId = suspensions.release(memberId, now, adminId)

@@ -48,17 +48,18 @@ class ReportRetentionPurger(
 
     /** Removes what is past its retention now. */
     fun purge() {
-        val cutoff = clock.instant().atZone(ZoneOffset.UTC).minusYears(retentionYears).toInstant()
+        val now = clock.instant()
+        val cutoff = now.atZone(ZoneOffset.UTC).minusYears(retentionYears).toInstant()
         transactions.executeWithoutResult {
             // Before anything is removed, so a target that went away while hidden is counted from now, not from when
             // its report was handled.
-            retention.markRemovedTargets(clock.instant())
+            retention.markRemovedTargets(now)
             val reports = retention.deleteContentReportsHandledBefore(cutoff) +
                 retention.deleteProfileReportsHandledBefore(cutoff)
             // After the reports, so the history of a target that has just lost its last one goes too.
             val actions = retention.deleteActionsWithoutReportsBefore(cutoff)
             // A withdrawal is noted when it happens; this only finds the ones that were made before that was done.
-            retention.markWithdrawnMembers(clock.instant())
+            retention.markWithdrawnMembers(now)
             val suspensions = retention.deleteBunchSuspensionsEndedBefore(cutoff) +
                 retention.deleteMemberSuspensionsEndedBefore(cutoff)
             if (reports > 0 || actions > 0 || suspensions > 0) {
