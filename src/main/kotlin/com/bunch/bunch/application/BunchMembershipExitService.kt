@@ -23,6 +23,8 @@ import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.photo.application.PhotoService
+import com.bunch.bunch.api.dto.MemberLeftEvent
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -41,6 +43,7 @@ class BunchMembershipExitService(
     private val photos: PhotoService,
     private val accessNotices: BunchAccessNoticeService,
     private val notifications: NotificationWriter,
+    private val events: ApplicationEventPublisher,
     private val pushJobs: PushJobWriter,
     private val clock: Clock
 ) {
@@ -77,6 +80,7 @@ class BunchMembershipExitService(
         photos.removeAllUploaders(bunch.id, actor.member.id)
         pushJobs.cancelCommentRemindersForBunchLeave(bunch.id, actor.member.id)
         actor.end(MembershipStatus.LEFT, now)
+        events.publishEvent(MemberLeftEvent(bunch.id, actor.member.id))
         bunch.membershipVersion++
         memberships.flush()
 
@@ -147,6 +151,7 @@ class BunchMembershipExitService(
         photos.removeAllUploaders(bunch.id, target.member.id)
         pushJobs.cancelCommentRemindersForBunchLeave(bunch.id, target.member.id)
         target.end(MembershipStatus.REMOVED, now)
+        events.publishEvent(MemberLeftEvent(bunch.id, target.member.id))
         bunch.membershipVersion++
         memberships.flush()
         pushJobs.enqueueDetached(

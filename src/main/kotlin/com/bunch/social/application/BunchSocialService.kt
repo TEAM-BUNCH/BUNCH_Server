@@ -1,5 +1,6 @@
 package com.bunch.social.application
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.global.image.ImageUrls
 import com.bunch.bunch.domain.Bunch
 import com.bunch.social.domain.BunchBlock
@@ -35,6 +36,7 @@ import jakarta.persistence.EntityManager
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
@@ -53,6 +55,7 @@ class BunchSocialService(
     private val access: BunchSocialAccessService,
     private val notifications: NotificationWriter,
     private val entityManager: EntityManager,
+    private val events: ApplicationEventPublisher,
     private val clock: Clock
 ) {
     @Transactional
@@ -77,6 +80,7 @@ class BunchSocialService(
             )
         )
         notifications.followCreated(locked.getValue(viewerId), target, follow, userId)
+        if (approved) countsChanged(viewerId, targetId)
         return FollowResult.from(follow)
     }
 
@@ -94,6 +98,7 @@ class BunchSocialService(
 
         val cancelled = FollowResult.from(current).followState
         follows.delete(current)
+        if (current.status == BunchFollowStatus.APPROVED) countsChanged(viewerId, targetId)
         return FollowCancellationResult(FollowState.NONE, null, cancelled)
     }
 
@@ -121,6 +126,7 @@ class BunchSocialService(
         return when (decision) {
             FollowDecision.APPROVE -> {
                 current.approve(userId, Instant.now())
+                countsChanged(requesterId, viewerId)
                 notifications.followApproved(locked.getValue(requesterId), locked.getValue(viewerId), current, userId)
                 FollowDecisionResult(requestId, true, FollowDecisionState.APPROVED)
             }
@@ -199,7 +205,16 @@ class BunchSocialService(
                 )
             )
         }
+        val approved = follows.findByFollowerBunchIdAndFollowedBunchId(viewerId, targetId)
+            ?.status == BunchFollowStatus.APPROVED ||
+            follows.findByFollowerBunchIdAndFollowedBunchId(targetId, viewerId)?.status == BunchFollowStatus.APPROVED
         follows.deleteBetween(viewerId, targetId)
+        if (approved) countsChanged(viewerId, targetId)
+    }
+
+    private fun countsChanged(firstId: Long, secondId: Long) {
+        events.publishEvent(BunchHomeChangedEvent(firstId))
+        events.publishEvent(BunchHomeChangedEvent(secondId))
     }
 
     @Transactional

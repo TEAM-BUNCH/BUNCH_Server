@@ -58,6 +58,13 @@ class BundleRealtimeAuthorizationInterceptor(
             return message
         }
 
+        BundleRealtimeDestinations.parseBunchTopic(destination)?.let { bunchId ->
+            suspensions.requireNotSuspended(bunchId)
+            access.requireMember(memberId, bunchId)
+            val subscription = BundleRealtimeSubscription(subscriptionId, destination, bunchId)
+            return message.takeIf { registry.addSubscription(connectionId, subscription) }
+        }
+
         val parsed = BundleRealtimeDestinations.parseTopic(destination) ?: return null
         if (suspensions.active(parsed.bunchId) != null) return null
         val bundle = access.read(memberId, parsed.bunchId, parsed.bundleId)

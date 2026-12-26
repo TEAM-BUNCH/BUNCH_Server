@@ -141,6 +141,9 @@ query의 `viewerBunchId`·`currentBunchId` 선택 정책을 대체한다. 이 �
 
 ## 홈·전환 읽기
 
+번치 홈을 보는 동안에도 [변경 신호](bundle-api.md#번치-변경-신호-340)를 받으면 프로필, 팔로워·팔로잉·멤버 수,
+발행본과 작성 중 번들 목록을 바로 갱신한다. 스크롤 위치는 유지한다(5.1.1 로직 2).
+
 - 이용 정지 번치도 `activeBunches`에 남고 항목의 `suspension`(`{endsAt, permanent}`)으로 구분한다. 정지 번치로의 전환과 비멤버의
   홈 조회 거절은 [번치 이용 제한](admin-report-action.md)(#294)을 따른다.
 - 내부 홈의 `draftCount/publishedCount/stage`는 [BundleService.summary](../../src/main/kotlin/com/bunch/bundle/service/BundleService.kt)의 실제 집계를 재사용한다. Stage 기준은 `0/2/6/10`이고 공개·비공개 `PUBLISHED`를 모두 센다. 외부 응답의 두 count는 `null`이고 stage만 같은 실제 기준으로 유지한다.
