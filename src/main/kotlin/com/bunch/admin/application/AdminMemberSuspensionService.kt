@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 
-/** Releases a suspension of a member before its end (admin specification 9.2.6). */
+/** Releases a suspension of a member before its end (admin specification 9.2.6). A member who withdrew is not. */
 @Service
 class AdminMemberSuspensionService(
     private val suspensions: MemberSuspensionRepository,
@@ -25,6 +25,8 @@ class AdminMemberSuspensionService(
         memberId: Long
     ) {
         if (!suspensions.exists(memberId)) throw BusinessException(ErrorCode.RESOURCE_NOT_FOUND)
+        // The record of a member who withdrew is only read; it is kept until it is destroyed (9.2.3, 9.2.4).
+        if (!suspensions.isActiveAccount(memberId)) throw BusinessException(ErrorCode.REPORT_STATE_CONFLICT)
 
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)
         val suspensionId = suspensions.release(memberId, now, adminId)

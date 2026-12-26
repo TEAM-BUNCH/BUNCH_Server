@@ -167,6 +167,24 @@ class AdminMemberSuspensionIntegrationTest : AdminIntegrationSupport() {
     }
 
     @Test
+    fun `the suspension of a member who withdrew cannot be released and stays as it was`() {
+        val scene = scene()
+        act(reportNo(scene.first), "SUSPEND", null, "PERMANENT").andExpect(status().isOk)
+        jdbc.update("UPDATE members SET account_status = 'WITHDRAWN' WHERE id = ?", scene.writer)
+
+        release(scene.writer).expectError(ErrorCode.REPORT_STATE_CONFLICT)
+
+        assertThat(jdbc.queryForObject("SELECT released_at IS NULL FROM member_suspensions", Boolean::class.java))
+            .isTrue()
+        assertThat(
+            jdbc.queryForList(
+                "SELECT action FROM moderation_actions WHERE action = 'SUSPEND_RELEASE'",
+                String::class.java
+            )
+        ).isEmpty()
+    }
+
+    @Test
     fun `a suspension that has ended is not one any more`() {
         val scene = scene()
         act(reportNo(scene.first), "SUSPEND", null, "DAYS_7").andExpect(status().isOk)
