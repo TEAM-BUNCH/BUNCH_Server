@@ -6,3 +6,9 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ["nginx:8081"]
+  - job_name: bunch-db
+    scrape_interval: 30s
+    scrape_timeout: 5s
+    file_sd_configs:
+      - files: ["/prometheus/bunch-db.json"]
+        refresh_interval: 1m
