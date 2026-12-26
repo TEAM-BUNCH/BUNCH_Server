@@ -183,6 +183,20 @@ class ReportRetentionIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `a report closed along with a suspension but not hidden goes a year after it was handled`() {
+        val scene = scene()
+        val comment = write(scene.owner, scene.bundle)
+        val report = contentReports.comment(scene.reporter, scene.bundle, comment, reason()).reportId
+        handle("social_content_reports", report, "ACTIONED", daysAgo = 400)
+        act("COMMENT", comment, daysAgo = 400, action = "SUSPEND_BULK")
+        comments.delete(scene.owner, scene.bundle, comment)
+
+        purger.purge()
+
+        assertThat(ids("social_content_reports")).isEmpty()
+    }
+
+    @Test
     fun `a hidden bundle deleted between the noting and the removing keeps its report for the next run`() {
         val scene = scene()
         val report = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId

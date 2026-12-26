@@ -95,7 +95,8 @@ class ReportRetentionRepository(
         // A report is kept a year from the time it was handled. If its target was hidden after that, the year starts
         // when the target was shown again, or, when it was removed while hidden, when it was removed (the removal
         // by an administrator, or by its writer, which is noted on the report). One that was never hidden is not
-        // changed by what happens to its target. Suspending the writer of a reported comment hides it too.
+        // changed by what happens to its target. Suspending the writer of a reported comment hides it too; the
+        // writer's other comments are only closed with it (SUSPEND_BULK), not hidden, so they do not count.
         const val HOLD_ENDED_AT = """(
                 SELECT CASE latest.action
                     WHEN 'UNHIDE' THEN latest.created_at
@@ -108,7 +109,7 @@ class ReportRetentionRepository(
                 FROM (SELECT a.action, a.created_at FROM moderation_actions a
                     WHERE a.target_kind = r.target_kind AND a.target_id = r.target_id
                         AND (a.action IN ('HIDE', 'UNHIDE')
-                            OR (a.target_kind = 'COMMENT' AND a.action IN ('SUSPEND', 'SUSPEND_BULK')))
+                            OR (a.target_kind = 'COMMENT' AND a.action = 'SUSPEND'))
                     ORDER BY a.created_at DESC, a.id DESC LIMIT 1) latest)"""
 
         // The first test on reviewed_at only skips the look-up in HOLD_ENDED_AT for reports handled within the year;
