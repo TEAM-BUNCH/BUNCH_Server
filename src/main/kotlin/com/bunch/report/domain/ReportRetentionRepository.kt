@@ -111,9 +111,12 @@ class ReportRetentionRepository(
                             OR (a.target_kind = 'COMMENT' AND a.action IN ('SUSPEND', 'SUSPEND_BULK')))
                     ORDER BY a.created_at DESC, a.id DESC LIMIT 1) latest)"""
 
+        // The first test on reviewed_at only skips the look-up in HOLD_ENDED_AT for reports handled within the year;
+        // the greatest of the two is never earlier than it, so it removes nothing the second test would keep.
         const val CONTENT_REPORTS = """
             DELETE FROM social_content_reports r
             WHERE r.status IN ('ACTIONED', 'DISMISSED')
+                AND r.reviewed_at < :cutoff
                 AND greatest(r.reviewed_at, $HOLD_ENDED_AT) < :cutoff
                 AND NOT EXISTS (SELECT 1 FROM bundles b
                     WHERE r.target_kind = 'BUNDLE' AND b.id = r.target_id AND b.hidden_at IS NOT NULL)
