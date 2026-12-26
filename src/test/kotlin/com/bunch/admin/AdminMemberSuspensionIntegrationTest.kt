@@ -26,8 +26,13 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -47,6 +52,9 @@ class AdminMemberSuspensionIntegrationTest : AdminIntegrationSupport() {
 
     @Autowired
     private lateinit var bundles: BundleRepository
+
+    @Autowired
+    private lateinit var transactionManager: PlatformTransactionManager
 
     @AfterEach
     fun removeOwnData() {
@@ -185,6 +193,41 @@ class AdminMemberSuspensionIntegrationTest : AdminIntegrationSupport() {
     }
 
     @Test
+    fun `a release that meets a withdrawal in progress waits for it and is refused`() {
+        val scene = scene()
+        act(reportNo(scene.first), "SUSPEND", null, "PERMANENT").andExpect(status().isOk)
+        val locked = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val withdrawal = executor.submit {
+                TransactionTemplate(transactionManager).executeWithoutResult {
+                    // The withdrawal locks the member's row first, as the real one does.
+                    jdbc.queryForList("SELECT id FROM members WHERE id = ? FOR UPDATE", scene.writer)
+                    jdbc.update("UPDATE members SET account_status = 'WITHDRAWN' WHERE id = ?", scene.writer)
+                    locked.countDown()
+                    check(commit.await(10, TimeUnit.SECONDS))
+                }
+            }
+            check(locked.await(10, TimeUnit.SECONDS))
+            val request = executor.submit<ResultActions> { release(scene.writer) }
+            awaitDatabaseLock()
+            assertThat(request.isDone).isFalse()
+
+            commit.countDown()
+            withdrawal.get(15, TimeUnit.SECONDS)
+            request.get(15, TimeUnit.SECONDS).expectError(ErrorCode.REPORT_STATE_CONFLICT)
+        } finally {
+            commit.countDown()
+            executor.shutdownNow()
+            check(executor.awaitTermination(10, TimeUnit.SECONDS))
+        }
+
+        assertThat(jdbc.queryForObject("SELECT released_at IS NULL FROM member_suspensions", Boolean::class.java))
+            .isTrue()
+    }
+
+    @Test
     fun `a suspension that has ended is not one any more`() {
         val scene = scene()
         act(reportNo(scene.first), "SUSPEND", null, "DAYS_7").andExpect(status().isOk)
@@ -277,6 +320,20 @@ class AdminMemberSuspensionIntegrationTest : AdminIntegrationSupport() {
             .contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsString(mapOf("action" to action, "memo" to memo, "period" to period)))
     )
+
+    private fun awaitDatabaseLock() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline) {
+            val waiting = jdbc.queryForObject(
+                """SELECT count(*) FROM pg_stat_activity
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'""",
+                Long::class.java
+            )!!
+            if (waiting > 0) return
+            Thread.sleep(10)
+        }
+        error("the release did not reach its database lock")
+    }
 
     private fun release(member: Long): ResultActions = mvc.perform(
         post("/api/v1/admin/members/$member/suspension/release").cookie(adminCookie())

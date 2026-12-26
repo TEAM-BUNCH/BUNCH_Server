@@ -4,6 +4,8 @@ import com.bunch.social.domain.BunchReportReason
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import java.sql.Timestamp
 import java.time.Instant
 
@@ -35,9 +37,14 @@ class MemberSuspensionRepository(
         Boolean::class.java
     )!!
 
-    /** Whether the member has withdrawn, or null when there is no such member. */
+    /**
+     * Whether the member has withdrawn, or null when there is no such member. The member's row stays locked until the
+     * caller's transaction ends, so a withdrawal cannot come in between this check and what is done after it: the
+     * withdrawal locks the same row first.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
     fun isWithdrawn(memberId: Long): Boolean? = jdbc.query(
-        "SELECT account_status = 'WITHDRAWN' FROM members WHERE id = :id",
+        "SELECT account_status = 'WITHDRAWN' FROM members WHERE id = :id FOR UPDATE",
         MapSqlParameterSource("id", memberId)
     ) { row, _ -> row.getBoolean(1) }.singleOrNull()
 
