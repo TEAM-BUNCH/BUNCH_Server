@@ -19,6 +19,8 @@ import com.bunch.bunch.api.dto.toMyMembershipResponse
 import com.bunch.global.common.Sha256
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import com.bunch.global.security.BunchOwnerCheck
+import com.bunch.member.application.MemberSuspensionGuard
 import com.bunch.member.domain.MemberRepository
 import com.bunch.notification.domain.Notification
 import com.bunch.notification.domain.NotificationRepository
@@ -27,6 +29,7 @@ import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.push.application.PushJobWriter
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.dao.DataAccessException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -39,13 +42,17 @@ class BunchMembershipManagementService(
     private val imageUrls: ImageUrls,
     private val bunches: BunchRepository,
     private val memberships: BunchMembershipRepository,
+    private val suspensions: MemberSuspensionGuard,
     private val actions: BunchActionSupport,
     private val members: MemberRepository,
     private val notifications: NotificationRepository,
     private val pushJobs: PushJobWriter,
     private val events: ApplicationEventPublisher,
     private val clock: Clock
-) {
+) : BunchOwnerCheck {
+    override fun isActiveOwner(memberId: Long, bunchId: Long): Boolean =
+        memberships.findByMemberIdAndBunchIdAndStatus(memberId, bunchId)?.role == MembershipRole.OWNER
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     fun memberships(userId: Long, bunchId: Long): MembershipsResponse {
         validatePositiveId(bunchId)
@@ -53,6 +60,14 @@ class BunchMembershipManagementService(
         val bunch = bunches.findById(bunchId).orElseThrow { BusinessException(ErrorCode.RESOURCE_NOT_FOUND) }
         val current = memberships.findByMemberIdAndBunchIdAndStatus(userId, bunchId)
             ?: fail(ErrorCode.FORBIDDEN)
+        // Ownership may have changed since the filter checked it. Use this read snapshot.
+        if (current.role != MembershipRole.OWNER) {
+            try {
+                suspensions.requireNotSuspended(userId)
+            } catch (_: DataAccessException) {
+                fail(ErrorCode.AUTH_SESSION_UNAVAILABLE)
+            }
+        }
         val activeMembers = memberships.findActiveMembers(bunchId)
 
         return MembershipsResponse(

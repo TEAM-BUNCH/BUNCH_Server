@@ -112,12 +112,15 @@ OS 팝업과 소셜 인증은 네이티브가 실행하고 WebView는 상태를 
   - `POST /api/v1/auth/logout`
   - `GET /api/v1/members/me/withdrawal/check`
   - `POST /api/v1/members/me/withdrawal`
+  - 탈퇴 전 권한 인계(#337)는 해당 번치의 활성 `OWNER` 본인에게만
+    `GET /api/v1/bunches/{id}/memberships`, `POST /api/v1/bunches/{id}/owner-transfer`를 허용한다.
+    `id`는 선행 0이 없는 양의 Long이다. 다른 번치의 소유권은 인정하지 않는다. 소유권 조회 장애는 `503 AUTH_018`이다.
   - 공개 인증 경로(`POST /api/v1/auth/{apple,google,kakao}/login`, `POST /api/v1/auth/reissue`)는 `AuthService`가 처리한다.
 - 그 외 모든 API(`GET /api/v1/members/me/onboarding`, `POST /api/v1/auth/ws-token` 등)는 `403 USER_008`이다.
   구버전 호환을 위해 `error.detail`은 `{reason, endsAt}` 두 필드를 유지한다(내부 메모 미노출).
 - `AuthService.issueWsToken`도 서비스 계층에서 정지 여부를 검사해 `403 USER_008`로 거절한다.
-- 번치 메인 관리자 권한 이전(`GET /api/v1/bunches/{id}/memberships`, `POST /api/v1/bunches/{id}/owner-transfer`) 허용은
-  번치·소속 도메인의 소유권/대상 조건 확인 후 별도 연동한다(현재 필터에서는 차단 유지).
+- 회원·번치 제한이 겹치면 위 두 인계 API만 번치 경로에서 허용한다. 번치만 제한된 경우의
+  `leave`·`last-used` 예외는 회원 제한까지 해제하지 않는다. [역할 관리 계약](bunch-role-stage.md)을 따른다.
 - 실시간 연결(STOMP `CONNECT`)은 받지 않고, 이미 연결된 것은 다음에 보내는 프레임에서 끊는다.
   아무것도 보내지 않는 연결이 구독 중인 메시지는 그때까지 전달될 수 있다.
 - 인증 요청마다 `member_suspensions`를 조회한다. 조회에 실패하면 `AUTH_018/503`이다.
