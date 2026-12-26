@@ -775,7 +775,7 @@ endpoint는 `/ws`이며 `CONNECT` native header의 Bearer WS JWT로 인증한다
 | `/topic/bunches/{bunchId}/bundles/{bundleId}` | 현재 번치 멤버의 내용 변경·presence·활동 |
 | `/user/queue/bundle-activity` | 요청 연결의 활동·presence 응답·COMMAND_REJECTED |
 
-private 응답은 같은 회원의 다른 연결로도 전달하지 않는다. 공개 presence에는
+번들 활동 private 응답은 같은 회원의 다른 연결로도 전달하지 않는다. 공개 presence에는
 인증 세션·connectionId를 포함하지 않는다.
 `DELETED`는 번들이 삭제된 뒤에도 해당 번치의 현재 멤버에게 전달한다.
 
@@ -791,6 +791,47 @@ presence BEGIN/TYPE와 `COMMENT` 활동은 초안 참여자만 사용할 수 있
 모든 명령에서 현재 소속·참여 상태를 재검사한다. presence·활동·VIEW는
 `lastActivityAt`과 `updatedAt`을 바꾸지 않는다. presence 입력·만료·정리는
 [비독점 presence 계약](bundle-realtime-107.md)을 따른다.
+
+### 번치 변경 신호 (#340)
+
+기존 CONNECT 인증과 브로커를 사용한다. 아래 두 경로만 번들 envelope 대신
+`{"type":"BUNDLE_PUBLISHED","bunchId":7}` 형태의 두 필드를 보낸다. SEND 명령은 없다.
+
+| SUBSCRIBE | type | 다시 읽을 대상 |
+| --- | --- | --- |
+| `/topic/bunches/{bunchId}` | `BUNDLE_PUBLISHED` | 번들 발행 후 홈 |
+| 같은 번치 topic | `BUNCH_HOME_CHANGED` | 번치 프로필·팔로워/팔로잉 수 변경, 초안 생성·내용/참여자 변경, 발행본 수정, 초안·발행본 삭제 후 홈 및 열린 목록 |
+| 같은 번치 topic | `MEMBER_JOINED`, `MEMBER_LEFT` | 실제 가입·나가기·내보내기·계정 탈퇴 후 멤버 목록 및 홈 |
+| 같은 번치 topic | `PHOTO_CHANGED` | 사진 업로드 저장·업로더 변경·삭제·날짜 변경 후 사진함 |
+| `/user/queue/notifications` | `NOTIFICATION_CREATED` | 본인 인앱 알림 생성 시 목록·미확인 상태. 푸시 전용 제외 |
+| 같은 사용자 큐 | `NOTIFICATION_CHANGED` | 기존 초안 활동 알림 합산 또는 읽음 상태 변경 시 목록·미확인 상태 |
+
+번치 topic은 가입 완료한 활성 멤버만 구독한다. 사용자 큐는 인증된 본인의 연결만 사용한다.
+전달 시 세션·회원 및 번치 이용 제한·해당 번치 활성 소속을 다시 확인한다.
+권한 없는 프레임은 응답 없이 버린다. 소속 종료 후 재가입하면 번치 topic을 다시 구독한다.
+commit 후에만 전달하며 rollback 시 보내지 않는다. 기존 단일 서버 브로커에서 유실·중복이 가능하다.
+한 트랜잭션 안에서 같은 번치의 `PHOTO_CHANGED`와 `BUNCH_HOME_CHANGED`는 유형별 한 번만 보낸다.
+승인된 팔로우 관계가 바뀌면 양쪽 번치에 각각 자기 번치 ID만 보낸다. 대기·거절은 수를 바꾸지 않는다.
+발행은 기존 `BUNDLE_PUBLISHED`로 갱신한다. 입력 중 표시·접속 상태는 홈 갱신을 일으키지 않는다.
+
+#### 화면별 반영과 복구
+
+[기획 확정 내용](https://discord.com/channels/1555888046958973080/1585693874351771680/1585696854681718917)에 따라
+화면을 보는 중에도 신호를 받으면 해당 번치의 필요한 데이터만 REST로 다시 읽는다. 새 항목이 들어와도
+보고 있던 스크롤 위치를 유지한다. 신호 수로 건수를 더하거나 빼지 않는다.
+
+- 사진함(3.1.1)은 선택 중 목록을 그대로 두고, 변경이 있었다면 선택 종료 후 한 번 갱신한다.
+- 번치 홈(5.1.1)은 프로필, 팔로워·팔로잉·멤버 수와 열린 발행본 또는 작성 중 번들 목록을 갱신한다.
+- 알림 목록(5.12.1)은 새 알림을 맨 위에 반영한다. 합산·읽음은 기존 항목을 갱신한다.
+  피드 헤더(6.1.2)는 현재 번치의 미확인 수로 빨간 점을 즉시 갱신한다.
+  피드 본문에는 새 번들을 실시간 삽입하지 않는다(6.1.1 로직 3).
+- 최초 구독·재연결 후 재구독 직후 REST로 동기화한다. 연결 중에는 기존 30초 폴링을 중단한다.
+  단절 중에만 60초 이상 간격으로 폴링하고 연결이 복구되면 중단한다. 사진 선택 중 유예는 복구에도 적용한다.
+
+기존 번들 구독·복구 규칙은 그대로 유지한다.
+
+검증 기준은 실제 STOMP의 채널·수신자 분리, 권한 상실·구독 취소·롤백 시 미전달과 기존 번들 회귀다.
+웹 연동 때 같은 시간 동안 기존 30초 폴링 대비 요청 수와 재연결 복구를 비교한다.
 
 ### 기본 연결·구독·REST 저장 흐름
 
@@ -810,7 +851,7 @@ presence BEGIN/TYPE와 `COMMENT` 활동은 초안 참여자만 사용할 수 있
 
 ### 서버 공통 메시지
 
-서버 JSON 메시지는 topic·private queue·STOMP `ERROR` frame 모두 다음 여섯 필드를 사용한다.
+번치 변경 신호를 제외한 번들 JSON 메시지는 topic·private queue·STOMP `ERROR` frame 모두 다음 여섯 필드를 사용한다.
 Kotlin 타입은 `BundleRealtimeMessage<T>`이고 `type`은 `BundleEventType` enum의 이름이다.
 프론트는 payload의 필드 존재 여부 대신 최상위 `type`으로 분기한다.
 

@@ -22,6 +22,7 @@ import com.bunch.notification.domain.NotificationTarget
 import com.bunch.notification.api.dto.NotificationUnread
 import com.bunch.social.domain.SocialComment
 import com.bunch.social.domain.SocialCommentRepository
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Propagation
@@ -34,6 +35,7 @@ import java.time.temporal.ChronoUnit
 @Service
 class NotificationService(
     private val notifications: NotificationRepository,
+    private val events: ApplicationEventPublisher,
     private val access: BundleAccessService,
     private val bundles: BundleRepository,
     private val memberships: BunchMembershipRepository,
@@ -73,7 +75,9 @@ class NotificationService(
         access.requireMember(memberId, bunchId)
         val now = clock.instant()
         val cutoff = now.minus(RETENTION)
-        notifications.readAll(memberId, bunchId, cutoff, now)
+        if (notifications.readAll(memberId, bunchId, cutoff, now) > 0) {
+            events.publishEvent(NotificationChangedEvent(bunchId, memberId))
+        }
         return NotificationUnread(unread(memberId, bunchId, cutoff))
     }
 
@@ -155,6 +159,7 @@ class NotificationService(
     private fun markRead(notification: Notification): Instant {
         if (notification.readAt == null) {
             notification.readAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
+            events.publishEvent(NotificationChangedEvent(notification.bunchId, notification.recipientMemberId))
         }
         return notification.readAt!!
     }

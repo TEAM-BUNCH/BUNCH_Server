@@ -17,6 +17,7 @@ import com.bunch.photo.domain.PhotoUploader
 import com.bunch.photo.domain.PhotoUploaderRepository
 import com.bunch.photo.domain.ProcessingStatus
 import com.bunch.photo.application.PhotoChangedEvent
+import com.bunch.photo.application.UndatedPhotoChangedEvent
 import com.bunch.photo.application.PhotoService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -455,6 +456,8 @@ class PhotoDeleteIntegrationTest : PhotoHttpTestSupport() {
 
         assertThat(photos.existsById(undated.id)).isFalse()
         assertThat(changedEvents()).isEmpty()
+        assertThat(events.stream(UndatedPhotoChangedEvent::class.java).toList())
+            .containsExactly(UndatedPhotoChangedEvent(fixture.bunchId))
     }
 
     @Test

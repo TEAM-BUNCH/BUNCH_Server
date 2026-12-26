@@ -1,5 +1,7 @@
 package com.bunch.bundle.infra.websocket
 
+import com.bunch.bunch.application.BunchSuspensionGuard
+import com.bunch.member.application.MemberSuspensionGuard
 import com.bunch.bundle.application.BundleAccessService
 import com.bunch.bundle.domain.BundleEventType
 import com.bunch.bundle.api.dto.BundleActor
@@ -19,7 +21,9 @@ class BundleRealtimeOutboundInterceptor(
     private val sessions: RefreshTokenRepository,
     private val access: BundleAccessService,
     private val registry: BundleRealtimeSessionRegistry,
-    private val mapper: ObjectMapper
+    private val mapper: ObjectMapper,
+    private val memberSuspensions: MemberSuspensionGuard,
+    private val bunchSuspensions: BunchSuspensionGuard
 ) : ChannelInterceptor {
     override fun preSend(message: Message<*>, channel: MessageChannel): Message<*>? {
         val accessor = StompHeaderAccessor.wrap(message)
@@ -34,7 +38,23 @@ class BundleRealtimeOutboundInterceptor(
 
         val destination = accessor.destination ?: return null
         val payload = payloadTree(message.payload) ?: return null
+        val bunchTopic = BundleRealtimeDestinations.parseBunchTopic(destination)
+        val notificationDestination = "${BundleRealtimeDestinations.NOTIFICATIONS}-user$connectionId"
         return when {
+            bunchTopic != null && registry.hasSubscription(connectionId, accessor.subscriptionId, destination) ->
+                message.takeIf {
+                    payload["type"]?.asText() in BUNCH_TYPES &&
+                        payload.longField("bunchId") == bunchTopic &&
+                        readableChange(identity.memberId, bunchTopic, payload)
+                }
+
+            destination == notificationDestination &&
+                registry.hasSubscription(connectionId, BundleRealtimeDestinations.NOTIFICATION_QUEUE) ->
+                message.takeIf {
+                    payload["type"]?.asText() in NOTIFICATION_TYPES &&
+                        readableChange(identity.memberId, payload.longField("bunchId") ?: return null, payload)
+                }
+
             privateDelivery(connectionId, destination) ->
                 message.takeIf { privatePayloadIsReadable(identity.memberId, payload) }
 
@@ -43,6 +63,21 @@ class BundleRealtimeOutboundInterceptor(
 
             else -> null
         }
+    }
+
+    private fun readableChange(memberId: Long, bunchId: Long, payload: JsonNode): Boolean = runCatching {
+        if (payload.size() != 2) return false
+        memberSuspensions.requireNotSuspended(memberId)
+        bunchSuspensions.requireNotSuspended(bunchId)
+        access.requireMember(memberId, bunchId)
+        true
+    }.getOrDefault(false)
+
+    private companion object {
+        val NOTIFICATION_TYPES = setOf("NOTIFICATION_CREATED", "NOTIFICATION_CHANGED")
+        val BUNCH_TYPES = setOf(
+            "BUNDLE_PUBLISHED", "MEMBER_JOINED", "MEMBER_LEFT", "PHOTO_CHANGED", "BUNCH_HOME_CHANGED"
+        )
     }
 
     private fun topicDelivery(
@@ -109,7 +144,7 @@ class BundleRealtimeOutboundInterceptor(
     }.getOrNull()
 
     private fun JsonNode.longField(name: String): Long? = this[name]
-        ?.takeIf { it.isIntegralNumber }
+        ?.takeIf { it.isIntegralNumber && it.canConvertToLong() }
         ?.asLong()
         ?.takeIf { it > 0 }
 }

@@ -1,5 +1,6 @@
 package com.bunch.bunch.application
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.bunch.domain.Bunch
 import com.bunch.bunch.domain.BunchActionOperation
 import com.bunch.bunch.domain.BunchActionRequest
@@ -22,9 +23,11 @@ import com.bunch.notification.domain.NotificationTargetKind
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.push.application.PushJobWriter
+import com.bunch.social.domain.BunchFollowRepository
 import com.bunch.photo.domain.Photo
 import com.bunch.photo.application.PhotoService
 import jakarta.persistence.EntityManager
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -37,6 +40,7 @@ class BunchDeletionService(
     private val members: MemberRepository,
     private val bunches: BunchRepository,
     private val memberships: BunchMembershipRepository,
+    private val follows: BunchFollowRepository,
     private val actions: BunchActionSupport,
     private val accessNotices: BunchAccessNoticeService,
     private val bundles: BundleRepository,
@@ -46,6 +50,7 @@ class BunchDeletionService(
     private val pushJobs: PushJobWriter,
     private val realtimeSessions: BundleRealtimeService,
     private val entityManager: EntityManager,
+    private val events: ApplicationEventPublisher,
     private val clock: Clock
 ) {
     @Transactional
@@ -105,6 +110,7 @@ class BunchDeletionService(
         }
         requireNoPhotosRemain(bunchId)
 
+        follows.findApprovedPeerIds(bunchId).forEach { events.publishEvent(BunchHomeChangedEvent(it)) }
         bunch.profileImageAsset = null
         bunches.flush()
         // Managed memberships/photos still point at the soon-to-be-deleted bunch. Let their
