@@ -28,7 +28,11 @@ class BundlePublishSnapshotService(
     private val images: ImageAssetService,
     private val clock: Clock
 ) {
-    fun capture(bundle: Bundle, visibility: Visibility): BundlePublishSnapshot {
+    fun capture(
+        bundle: Bundle,
+        visibility: Visibility,
+        originalIdsByPhoto: Map<BundlePhoto, Long>
+    ): BundlePublishSnapshot {
         val commentsByMember = comments.findAllByBundleIdOrderByIdAsc(bundle.id).associateBy { it.memberId }
         val pickedByPhoto = picks.findStatesByBundleId(bundle.id).filter { it.picked }.groupBy { it.bundlePhotoId }
         return BundlePublishSnapshot(
@@ -39,13 +43,13 @@ class BundlePublishSnapshotService(
             participants = participants.findAllByBundleIdOrderByJoinedAtAscIdAsc(bundle.id).map {
                 BundlePublishSnapshot.Participant(it.id, it.memberId, commentsByMember.getValue(it.memberId).content)
             },
-            photos = photos.findAllByBundleIdOrderByPositionAscIdAsc(bundle.id).map {
+            photos = originalIdsByPhoto.map { (photo, originalId) ->
                 BundlePublishSnapshot.Photo(
-                    bundlePhotoId = it.id,
-                    originalPhotoId = it.photoId ?: throw BusinessException(ErrorCode.BUNDLE_PUBLISH_BLOCKED),
-                    addedBy = it.addedBy,
-                    addedAt = it.addedAt,
-                    pickedMemberIds = pickedByPhoto[it.id].orEmpty().map { pick -> pick.memberId }.toSet()
+                    bundlePhotoId = photo.id,
+                    originalPhotoId = originalId,
+                    addedBy = photo.addedBy,
+                    addedAt = photo.addedAt,
+                    pickedMemberIds = pickedByPhoto[photo.id].orEmpty().map { pick -> pick.memberId }.toSet()
                 )
             },
             locations = locations.listForBundles(listOf(bundle.id)).getValue(bundle.id).map {

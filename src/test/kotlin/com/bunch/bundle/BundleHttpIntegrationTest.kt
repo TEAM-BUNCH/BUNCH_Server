@@ -497,6 +497,25 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `validation and unprepared publication reject a missing original photo`() {
+        val f = fixture(photoCount = 1)
+        val id = readyDraft(f)
+        val key = UUID.randomUUID()
+        val request = PublishBundleRequest(visibility = Visibility.PUBLIC)
+        val preparations = count("bundle_publish_preparations")
+        jdbc.update("UPDATE bundle_photos SET photo_id = NULL WHERE bundle_id = ?", id)
+
+        validatePublish(f.owner, f.bunchId, id, request, key)
+            .expectError(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
+            .andExpect(jsonPath("$.error.detail").doesNotExist())
+        publishRequest(f.owner, f.bunchId, id, key, request)
+            .expectError(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
+            .andExpect(jsonPath("$.error.detail").doesNotExist())
+        assertThat(count("bundle_publish_preparations")).isEqualTo(preparations)
+        assertThat(detail(f.owner, f.bunchId, id).path("status").asText()).isEqualTo(BundleStatus.DRAFT.name)
+    }
+
+    @Test
     fun `publish uses the first validation snapshot after later edits and a failed attempt`() {
         val f = fixture(photoCount = 1)
         val id = readyDraft(f)

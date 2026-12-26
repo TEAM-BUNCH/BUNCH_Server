@@ -9,6 +9,7 @@ import com.bunch.bundle.api.dto.EditPublishedBundleRequest
 import com.bunch.bundle.api.dto.PublishBundleRequest
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleEventType
+import com.bunch.bundle.domain.BundlePhoto
 import com.bunch.bundle.domain.BundlePhotoRepository
 import com.bunch.bundle.domain.BundlePublishPreparation
 import com.bunch.bundle.domain.BundlePublishPreparationRepository
@@ -68,10 +69,8 @@ class BundlePublishService(
             return
         }
 
-        val visibility = request.visibility ?: bundle.visibility
-        validateDraftContent(bundle, visibility)
-        val frozen = publishSnapshots.capture(bundle, requireNotNull(visibility))
-        photoService.lockReadyPhotosForConnection(bunchId, frozen.photos.map { it.originalPhotoId })
+        val (visibility, originalIdsByPhoto) = validateDraftAndLockOriginals(bundle, request.visibility)
+        val frozen = publishSnapshots.capture(bundle, visibility, originalIdsByPhoto)
         preparations.save(
             BundlePublishPreparation(
                 bundleId = id,
@@ -111,12 +110,7 @@ class BundlePublishService(
             if (request.visibility != Visibility.PRIVATE && preparations.existsByBundleIdAndMemberId(id, actor.memberId)) {
                 mutations.fail(ErrorCode.BUNDLE_STATE_CONFLICT)
             }
-            val visibility = request.visibility ?: bundle.visibility
-            validateDraftContent(bundle, visibility)
-            val originalIds = mutations.photoRows(id).map {
-                it.photoId ?: mutations.fail(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
-            }
-            photoService.lockReadyPhotosForConnection(bunchId, originalIds)
+            val (visibility) = validateDraftAndLockOriginals(bundle, request.visibility)
             if (bundle.visibility != visibility) {
                 bundle.visibility = visibility
                 bundle.visibilityVersion++
@@ -170,6 +164,19 @@ class BundlePublishService(
     private fun requirePublishableDraft(bundle: Bundle) {
         if (bundle.status != BundleStatus.DRAFT) mutations.fail(ErrorCode.BUNDLE_STATE_CONFLICT)
         suspensionGuard.requireNotSuspended(bundle.bunchId)
+    }
+
+    private fun validateDraftAndLockOriginals(
+        bundle: Bundle,
+        requestedVisibility: Visibility?
+    ): Pair<Visibility, Map<BundlePhoto, Long>> {
+        val visibility = requestedVisibility ?: bundle.visibility
+        validateDraftContent(bundle, visibility)
+        val originalIdsByPhoto = mutations.photoRows(bundle.id).associateWith { photo ->
+            photo.photoId ?: mutations.fail(ErrorCode.BUNDLE_PUBLISH_BLOCKED)
+        }
+        photoService.lockReadyPhotosForConnection(bundle.bunchId, originalIdsByPhoto.values)
+        return requireNotNull(visibility) to originalIdsByPhoto
     }
 
     private fun validateDraftContent(
