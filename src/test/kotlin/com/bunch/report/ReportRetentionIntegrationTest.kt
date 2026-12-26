@@ -8,18 +8,22 @@ import com.bunch.social.application.BunchSocialService
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
+import com.bunch.report.domain.ReportRetentionRepository
 import com.bunch.report.infra.ReportRetentionPurger
 import com.bunch.social.api.dto.CreateSocialCommentRequest
 import com.bunch.social.api.dto.SocialContentReportRequest
 import com.bunch.social.application.SocialCommentService
 import com.bunch.social.application.SocialContentReportService
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.transaction.PlatformTransactionManager
 import java.sql.Timestamp
+import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -41,6 +45,15 @@ class ReportRetentionIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var purger: ReportRetentionPurger
+
+    @Autowired
+    private lateinit var retention: ReportRetentionRepository
+
+    @Autowired
+    private lateinit var clock: Clock
+
+    @Autowired
+    private lateinit var transactionManager: PlatformTransactionManager
 
     @BeforeEach
     fun removeHistoryOfOtherTests() {
@@ -92,7 +105,7 @@ class ReportRetentionIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `reports of a hidden bundle or comment are kept while it can be shown again`() {
+    fun `reports of a hidden bundle or comment are kept while it is hidden`() {
         val scene = scene()
         val ofBundle = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
         val comment = write(scene.owner, scene.bundle)
@@ -105,13 +118,131 @@ class ReportRetentionIntegrationTest : BunchIntegrationSupport() {
         purger.purge()
 
         assertThat(ids("social_content_reports")).containsExactlyInAnyOrder(ofBundle, ofComment)
+    }
 
-        jdbc.update("UPDATE bundles SET hidden_at = NULL WHERE id = ?", scene.bundle)
-        // A hidden comment its writer deleted cannot be shown again.
+    @Test
+    fun `a report of content shown again is kept a year from the day it was shown again`() {
+        val scene = scene()
+        val ofBundle = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
+        handle("social_content_reports", ofBundle, "ACTIONED", daysAgo = 400)
+        act("BUNDLE", scene.bundle, daysAgo = 400, action = "HIDE")
+        act("BUNDLE", scene.bundle, daysAgo = 10, action = "UNHIDE")
+
+        // Handled more than a year ago, but hidden until ten days ago.
+        purger.purge()
+        assertThat(ids("social_content_reports")).containsExactly(ofBundle)
+
+        jdbc.update("UPDATE moderation_actions SET created_at = ? WHERE action = 'UNHIDE'", at(364))
+        purger.purge()
+        assertThat(ids("social_content_reports")).containsExactly(ofBundle)
+
+        jdbc.update("UPDATE moderation_actions SET created_at = ? WHERE action = 'UNHIDE'", at(366))
+        purger.purge()
+        assertThat(ids("social_content_reports")).isEmpty()
+    }
+
+    @Test
+    fun `a report of a hidden comment its writer deleted is kept a year from the deletion`() {
+        val scene = scene()
+        val comment = write(scene.owner, scene.bundle)
+        val report = contentReports.comment(scene.reporter, scene.bundle, comment, reason()).reportId
+        handle("social_content_reports", report, "ACTIONED", daysAgo = 400)
+        act("COMMENT", comment, daysAgo = 400, action = "HIDE")
+        jdbc.update("UPDATE social_comments SET hidden_at = now() WHERE id = ?", comment)
         comments.delete(scene.owner, scene.bundle, comment)
+
+        purger.purge()
+        assertThat(ids("social_content_reports")).containsExactly(report)
+
+        jdbc.update(
+            "UPDATE social_comments SET created_at = ?, deleted_at = ? WHERE id = ?",
+            at(400),
+            at(366),
+            comment
+        )
+        jdbc.update("UPDATE social_content_reports SET target_removed_at = NULL WHERE id = ?", report)
+        purger.purge()
+        assertThat(ids("social_content_reports")).isEmpty()
+    }
+
+    @Test
+    fun `a report of a comment hidden by suspending its writer is kept a year from its deletion`() {
+        val scene = scene()
+        val comment = write(scene.owner, scene.bundle)
+        val report = contentReports.comment(scene.reporter, scene.bundle, comment, reason()).reportId
+        handle("social_content_reports", report, "ACTIONED", daysAgo = 400)
+        act("COMMENT", comment, daysAgo = 400, action = "SUSPEND")
+        jdbc.update("UPDATE social_comments SET hidden_at = now() WHERE id = ?", comment)
+        comments.delete(scene.owner, scene.bundle, comment)
+
+        purger.purge()
+
+        assertThat(ids("social_content_reports")).containsExactly(report)
+    }
+
+    @Test
+    fun `a report of a hidden bundle that is gone is kept a year from when it was found gone`() {
+        val scene = scene()
+        val report = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
+        handle("social_content_reports", report, "ACTIONED", daysAgo = 400)
+        act("BUNDLE", scene.bundle, daysAgo = 400, action = "HIDE")
+        jdbc.update("DELETE FROM bundles WHERE id = ?", scene.bundle)
+
+        purger.purge()
+        assertThat(ids("social_content_reports")).containsExactly(report)
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT target_removed_at IS NOT NULL FROM social_content_reports WHERE id = ?",
+                Boolean::class.java,
+                report
+            )
+        ).isTrue()
+
+        jdbc.update("UPDATE social_content_reports SET target_removed_at = ? WHERE id = ?", at(366), report)
+        purger.purge()
+        assertThat(ids("social_content_reports")).isEmpty()
+    }
+
+    @Test
+    fun `a report of content that was never hidden goes a year after it was handled even if it is gone`() {
+        val scene = scene()
+        val report = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
+        handle("social_content_reports", report, "DISMISSED", daysAgo = 400)
+        jdbc.update("DELETE FROM bundles WHERE id = ?", scene.bundle)
+
         purger.purge()
 
         assertThat(ids("social_content_reports")).isEmpty()
+    }
+
+    @Test
+    fun `the period is a setting and a longer one keeps what a year would remove`() {
+        val scene = scene()
+        val kept = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
+        val gone = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
+        handle("social_content_reports", kept, "ACTIONED", daysAgo = 700)
+        handle("social_content_reports", gone, "ACTIONED", daysAgo = 740)
+        val twoYears = ReportRetentionPurger(retention, clock, transactionManager, 2)
+
+        twoYears.purge()
+
+        assertThat(ids("social_content_reports")).containsExactly(kept)
+        assertThat(
+            catchThrowable { ReportRetentionPurger(retention, clock, transactionManager, 0) }
+        ).isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a suspension for a time of a member who withdrew goes a year after its own end`() {
+        val recent = member()
+        val old = member()
+        suspension("member_suspensions", "member_id", recent, startedDaysAgo = 200, endsDaysAgo = 193)
+        suspension("member_suspensions", "member_id", old, startedDaysAgo = 400, endsDaysAgo = 366)
+        jdbc.update("UPDATE members SET account_status = 'WITHDRAWN' WHERE id IN (?, ?)", recent, old)
+
+        purger.purge()
+
+        assertThat(ids("member_suspensions", "member_id")).containsExactly(recent)
     }
 
     @Test
@@ -218,11 +349,12 @@ class ReportRetentionIntegrationTest : BunchIntegrationSupport() {
     private fun act(
         kind: String,
         targetId: Long,
-        daysAgo: Long
+        daysAgo: Long,
+        action: String = "DISMISS"
     ) {
         jdbc.update(
             "INSERT INTO moderation_actions (action, target_kind, target_id, created_at) VALUES (?, ?, ?, ?)",
-            "DISMISS",
+            action,
             kind,
             targetId,
             at(daysAgo)

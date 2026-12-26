@@ -11,7 +11,7 @@ import java.time.Instant
  * the report (V60).
  *
  * The reports of a bundle or a comment that is still hidden are kept: its detail, which is opened by a report, is the
- * only way to show it again.
+ * only way to show it again. Once it is shown again, or removed while it was hidden, they are kept a year from then.
  */
 @Repository
 class ReportRetentionRepository(
@@ -19,6 +19,25 @@ class ReportRetentionRepository(
 ) {
     /** Reports of bundles and comments that were handled before the given time. */
     fun deleteContentReportsHandledBefore(cutoff: Instant): Int = jdbc.update(CONTENT_REPORTS, parameters(cutoff))
+
+    /**
+     * Notes when the target of a handled report was found to be removed: a deleted comment from the time it was
+     * deleted, a bundle that is gone from now. Returns how many were noted. Only a target removed while it was hidden
+     * moves the end of the retention (see [CONTENT_REPORTS]).
+     */
+    fun markRemovedTargets(now: Instant): Int = jdbc.update(
+        """UPDATE social_content_reports r
+            SET target_removed_at = CASE r.target_kind
+                WHEN 'COMMENT' THEN coalesce(
+                    (SELECT c.deleted_at FROM social_comments c WHERE c.id = r.target_id), :now)
+                ELSE :now
+            END
+            WHERE r.target_removed_at IS NULL AND r.status IN ('ACTIONED', 'DISMISSED') AND (
+                (r.target_kind = 'BUNDLE' AND NOT EXISTS (SELECT 1 FROM bundles b WHERE b.id = r.target_id))
+                OR (r.target_kind = 'COMMENT' AND NOT EXISTS (
+                    SELECT 1 FROM social_comments c WHERE c.id = r.target_id AND c.deleted_at IS NULL)))""",
+        MapSqlParameterSource("now", Timestamp.from(now))
+    )
 
     /** Reports of bunches that were handled before the given time. */
     fun deleteProfileReportsHandledBefore(cutoff: Instant): Int = jdbc.update(PROFILE_REPORTS, parameters(cutoff))
@@ -73,9 +92,29 @@ class ReportRetentionRepository(
                 )
             )"""
 
+        // A report is kept a year from the time it was handled. If its target was hidden after that, the year starts
+        // when the target was shown again, or, when it was removed while hidden, when it was removed (the removal
+        // by an administrator, or by its writer, which is noted on the report). One that was never hidden is not
+        // changed by what happens to its target. Suspending the writer of a reported comment hides it too.
+        const val HOLD_ENDED_AT = """(
+                SELECT CASE latest.action
+                    WHEN 'UNHIDE' THEN latest.created_at
+                    ELSE greatest(r.target_removed_at, (
+                        SELECT max(d.created_at) FROM moderation_actions d
+                        WHERE d.target_kind = r.target_kind AND d.target_id = r.target_id
+                            AND d.action IN ('DELETE', 'AUTHOR_DELETED', 'AUTHOR_WITHDRAWN')
+                            AND d.created_at > latest.created_at))
+                END
+                FROM (SELECT a.action, a.created_at FROM moderation_actions a
+                    WHERE a.target_kind = r.target_kind AND a.target_id = r.target_id
+                        AND (a.action IN ('HIDE', 'UNHIDE')
+                            OR (a.target_kind = 'COMMENT' AND a.action IN ('SUSPEND', 'SUSPEND_BULK')))
+                    ORDER BY a.created_at DESC, a.id DESC LIMIT 1) latest)"""
+
         const val CONTENT_REPORTS = """
             DELETE FROM social_content_reports r
-            WHERE r.status IN ('ACTIONED', 'DISMISSED') AND r.reviewed_at < :cutoff
+            WHERE r.status IN ('ACTIONED', 'DISMISSED')
+                AND greatest(r.reviewed_at, $HOLD_ENDED_AT) < :cutoff
                 AND NOT EXISTS (SELECT 1 FROM bundles b
                     WHERE r.target_kind = 'BUNDLE' AND b.id = r.target_id AND b.hidden_at IS NOT NULL)
                 AND NOT EXISTS (SELECT 1 FROM social_comments c
