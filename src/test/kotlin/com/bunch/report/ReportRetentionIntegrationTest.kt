@@ -22,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Timestamp
 import java.time.Clock
 import java.time.Instant
@@ -177,6 +179,28 @@ class ReportRetentionIntegrationTest : BunchIntegrationSupport() {
 
         purger.purge()
 
+        assertThat(ids("social_content_reports")).containsExactly(report)
+    }
+
+    @Test
+    fun `a hidden bundle deleted between the noting and the removing keeps its report for the next run`() {
+        val scene = scene()
+        val report = contentReports.bundle(scene.reporter, scene.bundle, reason()).reportId
+        handle("social_content_reports", report, "ACTIONED", daysAgo = 400)
+        act("BUNDLE", scene.bundle, daysAgo = 400, action = "HIDE")
+        val cutoff = Instant.now().minus(365, ChronoUnit.DAYS)
+
+        // One transaction as in purge(), with another one committing the deletion between its two statements.
+        TransactionTemplate(transactionManager).executeWithoutResult {
+            retention.markRemovedTargets(Instant.now())
+            TransactionTemplate(transactionManager)
+                .apply { propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW }
+                .executeWithoutResult { jdbc.update("DELETE FROM bundles WHERE id = ?", scene.bundle) }
+            retention.deleteContentReportsHandledBefore(cutoff)
+        }
+        assertThat(ids("social_content_reports")).containsExactly(report)
+
+        purger.purge()
         assertThat(ids("social_content_reports")).containsExactly(report)
     }
 

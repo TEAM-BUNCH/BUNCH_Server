@@ -118,6 +118,11 @@ class ReportRetentionRepository(
             WHERE r.status IN ('ACTIONED', 'DISMISSED')
                 AND r.reviewed_at < :cutoff
                 AND greatest(r.reviewed_at, $HOLD_ENDED_AT) < :cutoff
+                -- A target gone since markRemovedTargets ran is not noted yet; its report waits for the next run.
+                AND NOT (r.target_removed_at IS NULL AND (
+                    (r.target_kind = 'BUNDLE' AND NOT EXISTS (SELECT 1 FROM bundles b WHERE b.id = r.target_id))
+                    OR (r.target_kind = 'COMMENT' AND NOT EXISTS (
+                        SELECT 1 FROM social_comments c WHERE c.id = r.target_id AND c.deleted_at IS NULL))))
                 AND NOT EXISTS (SELECT 1 FROM bundles b
                     WHERE r.target_kind = 'BUNDLE' AND b.id = r.target_id AND b.hidden_at IS NOT NULL)
                 AND NOT EXISTS (SELECT 1 FROM social_comments c
