@@ -26,6 +26,7 @@ import com.bunch.push.application.PushDeviceService
 import com.bunch.push.application.PushPreferenceService
 import com.bunch.report.application.ReportSnapshotRecorder
 import com.bunch.social.application.BunchRecentSearchService
+import com.bunch.report.domain.MemberSuspensionRepository
 import com.bunch.social.application.SocialCommentService
 import jakarta.persistence.EntityManager
 import org.slf4j.LoggerFactory
@@ -33,6 +34,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.time.Clock
 import java.util.UUID
 
 @Service
@@ -54,9 +56,11 @@ class MemberWithdrawalService(
     private val accessNotices: BunchAccessNoticeService,
     private val recentSearches: BunchRecentSearchService,
     private val reportSnapshots: ReportSnapshotRecorder,
+    private val suspensions: MemberSuspensionRepository,
     private val imageAssets: ImageAssetService,
     private val sessions: RefreshTokenRepository,
-    private val entityManager: EntityManager
+    private val entityManager: EntityManager,
+    private val clock: Clock
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -130,6 +134,7 @@ class MemberWithdrawalService(
         // Deleting a bunch clears the persistence context, so the account is read again before it is changed.
         val member = members.findLockedById(memberId) ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val profileImageId = member.profileImageAsset?.id
+        suspensions.noteWithdrawal(memberId, clock.instant())
         member.withdraw()
         members.saveAndFlush(member)
         imageAssets.releaseAfterCommit(profileImageId)

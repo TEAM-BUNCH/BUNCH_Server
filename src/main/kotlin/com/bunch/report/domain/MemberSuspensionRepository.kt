@@ -35,11 +35,11 @@ class MemberSuspensionRepository(
         Boolean::class.java
     )!!
 
-    fun exists(memberId: Long): Boolean = jdbc.queryForObject(
-        "SELECT EXISTS (SELECT 1 FROM members WHERE id = :id)",
-        MapSqlParameterSource("id", memberId),
-        Boolean::class.java
-    )!!
+    /** Whether the member has withdrawn, or null when there is no such member. */
+    fun isWithdrawn(memberId: Long): Boolean? = jdbc.query(
+        "SELECT account_status = 'WITHDRAWN' FROM members WHERE id = :id",
+        MapSqlParameterSource("id", memberId)
+    ) { row, _ -> row.getBoolean(1) }.singleOrNull()
 
     /** Suspends a member from [startedAt]. A suspension of them that is over by its time but not closed is closed. */
     fun suspend(
@@ -91,6 +91,19 @@ class MemberSuspensionRepository(
             .addValue("now", Timestamp.from(now))
             .addValue("adminId", adminId)
     ) { row, _ -> row.getLong("id") }.singleOrNull()
+
+    /**
+     * Notes that a member withdrew at [now], on the suspension for good they are under: it is kept a year from then.
+     * One for a time is not noted, as it is kept a year from its own end.
+     */
+    fun noteWithdrawal(
+        memberId: Long,
+        now: Instant
+    ): Int = jdbc.update(
+        """UPDATE member_suspensions SET withdrawn_seen_at = :now
+            WHERE member_id = :memberId AND released_at IS NULL AND ends_at IS NULL AND withdrawn_seen_at IS NULL""",
+        MapSqlParameterSource("memberId", memberId).addValue("now", Timestamp.from(now))
+    )
 
     /** Atomically claims expired suspensions that have not had a release push enqueued yet. */
     fun claimExpiredForReleasePush(
