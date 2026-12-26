@@ -14,6 +14,8 @@
 - `POST /api/v1/bunches/{bunchId}/memberships/{membershipId}/remove`는
   actor와 기대 membership version을 받는다. OWNER는 CO_OWNER/MEMBER를,
   CO_OWNER는 MEMBER만 내보낼 수 있다. 자기 자신·OWNER 대상은 허용하지 않는다.
+- 후임은 같은 번치의 다른 활성 소속 중에서 고른다. 후임의 회원 이용 제한(영구 포함)은 영향을 주지 않는다.
+  제한된 관리자 본인의 계정 탈퇴는 [권한 이전](bunch-role-stage.md) 후 진행한다.
 - OWNER가 직접 나갈 때 후임을 명시해야 하며, 유일한 활성 멤버이면
   `BUNCH_007`, 후임 누락이면 `BUNCH_006`을 반환한다. 계정 탈퇴는 자동 승계 없이
   권한을 먼저 넘겨야 하는 별도 흐름이다([회원 탈퇴](member-withdrawal.md), 이슈 #111).

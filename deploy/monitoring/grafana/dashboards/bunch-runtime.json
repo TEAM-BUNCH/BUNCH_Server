@@ -1,0 +1,1491 @@
+{
+  "uid": "bunch-runtime",
+  "title": "BUNCH Business",
+  "schemaVersion": 39,
+  "version": 3,
+  "timezone": "Asia/Seoul",
+  "refresh": "5m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "tags": [
+    "BUNCH",
+    "Business"
+  ],
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 100,
+      "title": "HTTP 응답 기준 · 선택 기간 추정치 · — 는 표본 없음 · 업무 처리 완료와 다를 수 있음",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 110,
+      "title": "소셜 로그인",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 111,
+      "title": "요청",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/auth/(apple|kakao|google)/login · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range]))",
+          "legendFormat": "요청",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 112,
+      "title": "2xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/auth/(apple|kakao|google)/login · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\",status=~\"2..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range])) > 0)",
+          "legendFormat": "2xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 113,
+      "title": "4xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/auth/(apple|kakao|google)/login · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\",status=~\"4..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range])) > 0)",
+          "legendFormat": "4xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 114,
+      "title": "5xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/auth/(apple|kakao|google)/login · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\",status=~\"5..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/auth/(apple|kakao|google)/login\"}[$__range])) > 0)",
+          "legendFormat": "5xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "title": "초대 참여",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 121,
+      "title": "요청",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/invitations/join · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range]))",
+          "legendFormat": "요청",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 122,
+      "title": "2xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/invitations/join · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\",status=~\"2..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range])) > 0)",
+          "legendFormat": "2xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 123,
+      "title": "4xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/invitations/join · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\",status=~\"4..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range])) > 0)",
+          "legendFormat": "4xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "title": "5xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 7,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/invitations/join · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\",status=~\"5..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/invitations/join\"}[$__range])) > 0)",
+          "legendFormat": "5xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 130,
+      "title": "사진 업로드 완료 요청",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 11,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 131,
+      "title": "요청",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/photos/complete(/batch)? · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range]))",
+          "legendFormat": "요청",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 132,
+      "title": "2xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 12,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/photos/complete(/batch)? · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\",status=~\"2..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range])) > 0)",
+          "legendFormat": "2xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "title": "4xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/photos/complete(/batch)? · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\",status=~\"4..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range])) > 0)",
+          "legendFormat": "4xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 134,
+      "title": "5xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 12,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/photos/complete(/batch)? · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\",status=~\"5..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/photos/complete(/batch)?\"}[$__range])) > 0)",
+          "legendFormat": "5xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 140,
+      "title": "번들 발행",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 141,
+      "title": "요청",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/bundles/[^/]+/publish · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range]))",
+          "legendFormat": "요청",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 142,
+      "title": "2xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 17,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/bundles/[^/]+/publish · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\",status=~\"2..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range])) > 0)",
+          "legendFormat": "2xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 143,
+      "title": "4xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 17,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/bundles/[^/]+/publish · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\",status=~\"4..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range])) > 0)",
+          "legendFormat": "4xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 144,
+      "title": "5xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 17,
+        "w": 6,
+        "h": 4
+      },
+      "description": "POST /api/v1/bunches/[^/]+/bundles/[^/]+/publish · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\",status=~\"5..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"POST\",uri=~\"/api/v1/bunches/[^/]+/bundles/[^/]+/publish\"}[$__range])) > 0)",
+          "legendFormat": "5xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 150,
+      "title": "WebSocket 전환 · 연결 종료 시 관측 가능",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 151,
+      "title": "요청",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 6,
+        "h": 4
+      },
+      "description": "GET /ws · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range]))",
+          "legendFormat": "요청",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 152,
+      "title": "101 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 22,
+        "w": 6,
+        "h": 4
+      },
+      "description": "GET /ws · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\",status=~\"101\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range])) > 0)",
+          "legendFormat": "101 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 153,
+      "title": "4xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 6,
+        "h": 4
+      },
+      "description": "GET /ws · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\",status=~\"4..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range])) > 0)",
+          "legendFormat": "4xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 154,
+      "title": "5xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 22,
+        "w": 6,
+        "h": 4
+      },
+      "description": "GET /ws · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\",status=~\"5..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"GET\",uri=~\"/ws\"}[$__range])) > 0)",
+          "legendFormat": "5xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 160,
+      "title": "푸시 기기 등록",
+      "type": "row",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 161,
+      "title": "요청",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 6,
+        "h": 4
+      },
+      "description": "PUT /api/v1/members/me/push-devices/[^/]+ · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range]))",
+          "legendFormat": "요청",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 162,
+      "title": "2xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 27,
+        "w": 6,
+        "h": 4
+      },
+      "description": "PUT /api/v1/members/me/push-devices/[^/]+ · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\",status=~\"2..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range])) > 0)",
+          "legendFormat": "2xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 163,
+      "title": "4xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 6,
+        "h": 4
+      },
+      "description": "PUT /api/v1/members/me/push-devices/[^/]+ · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\",status=~\"4..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range])) > 0)",
+          "legendFormat": "4xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 164,
+      "title": "5xx 비율",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 27,
+        "w": 6,
+        "h": 4
+      },
+      "description": "PUT /api/v1/members/me/push-devices/[^/]+ · 카운터 증가량 기준. 신규 시계열의 첫 요청은 빠질 수 있음.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "—",
+          "min": 0,
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "maxDataPoints": 180,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\",status=~\"5..\"}[$__range])) or 0 * sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range]))) / (sum(increase(http_server_requests_seconds_count{job=\"bunch\",method=\"PUT\",uri=~\"/api/v1/members/me/push-devices/[^/]+\"}[$__range])) > 0)",
+          "legendFormat": "5xx 비율",
+          "instant": true,
+          "range": false,
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "id": 180,
+      "type": "text",
+      "title": "현재 수집 범위",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "사진 일괄 요청은 한 건으로 계산합니다. 이미지 변환 시간, 파일별 처리 결과, WebSocket 재연결, 푸시 전송·수신 결과는 수집하지 않습니다."
+      }
+    }
+  ],
+  "links": [
+    {
+      "type": "link",
+      "title": "BUNCH Overview",
+      "url": "/d/bunch",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH API",
+      "url": "/d/bunch-http",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Business",
+      "url": "/d/bunch-runtime",
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "BUNCH Product",
+      "url": "/d/bunch-product",
+      "keepTime": true
+    }
+  ]
+}
