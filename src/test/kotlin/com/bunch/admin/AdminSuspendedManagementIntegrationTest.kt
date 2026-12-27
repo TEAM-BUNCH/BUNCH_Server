@@ -253,6 +253,33 @@ class AdminSuspendedManagementIntegrationTest : AdminIntegrationSupport() {
     }
 
     @Test
+    fun `a member who withdrew while suspended stays suspended until the end and then moves to released`() {
+        val forTime = member()
+        val forGood = member()
+        memberSuspension(forTime, "DAYS_7", startedDaysAgo = 2, endsInDays = 5)
+        memberSuspension(forGood, "PERMANENT", startedDaysAgo = 2, endsInDays = null)
+        jdbc.update(
+            "UPDATE members SET account_status = 'WITHDRAWN', nickname = NULL WHERE id IN (?, ?)",
+            forTime,
+            forGood
+        )
+
+        val suspended = read("/members?status=SUSPENDED")["items"]
+        assertThat(suspended.map { it["memberId"].asLong() }).containsExactlyInAnyOrder(forTime, forGood)
+        assertThat(suspended.map { it["accountStatus"].asText() }.toSet()).containsExactly("WITHDRAWN")
+        assertThat(read("/members?status=RELEASED")["items"]).isEmpty()
+
+        // The time of the suspension for a time comes, and the one for good stays where it is.
+        jdbc.update("UPDATE member_suspensions SET ends_at = now() - interval '1 minute' WHERE member_id = ?", forTime)
+
+        val after = read("/members?status=SUSPENDED")["items"]
+        assertThat(after.map { it["memberId"].asLong() }).containsExactly(forGood)
+        val released = read("/members?status=RELEASED")["items"]
+        assertThat(released.map { it["memberId"].asLong() }).containsExactly(forTime)
+        assertThat(released[0]["accountStatus"].asText()).isEqualTo("WITHDRAWN")
+    }
+
+    @Test
     fun `only an administrator reads them`() {
         listOf("/members", "/bunches", "/members/1", "/bunches/1/reports").forEach {
             mvc.perform(get("/api/v1/admin$it")).andExpect(status().isUnauthorized)
