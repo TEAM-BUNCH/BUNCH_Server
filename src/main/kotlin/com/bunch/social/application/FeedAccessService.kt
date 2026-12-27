@@ -85,7 +85,7 @@ class FeedAccessService(
         positive(bunchId)
         notices.requireNoticeIfPresent(userId, bunchId)
         if (currentBunchId != null) socialAccess.visible(currentBunchId, bunchId)
-        val bunch = bunches.findById(bunchId).orElseThrow { BusinessException(ErrorCode.BUNCH_PROFILE_UNAVAILABLE) }
+        val bunch = bunches.findById(bunchId).orElseThrow { BusinessException(ErrorCode.BUNCH_DELETED) }
         if (!socialAccess.canView(bunch, currentBunchId)) fail(ErrorCode.FORBIDDEN)
     }
 

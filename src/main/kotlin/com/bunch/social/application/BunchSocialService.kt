@@ -63,7 +63,7 @@ class BunchSocialService(
         prepareMutation(userId, viewerId, targetId)
         val locked = lockPair(viewerId, targetId)
         access.viewer(userId, viewerId)
-        val target = locked[targetId] ?: fail(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
+        val target = locked[targetId] ?: fail(ErrorCode.BUNCH_DELETED)
         access.visible(viewerId, targetId)
         follows.findByFollowerBunchIdAndFollowedBunchId(viewerId, targetId)?.let { return FollowResult.from(it) }
 
@@ -193,8 +193,9 @@ class BunchSocialService(
     fun block(userId: Long, viewerId: Long, targetId: Long) {
         prepareMutation(userId, viewerId, targetId)
         val locked = lockPair(viewerId, targetId)
-        requireBlockManager(userId, viewerId)
-        if (locked[targetId] == null) fail(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
+        // Any member may block (5.10.5). Read again under the lock, so one removed while waiting is refused.
+        access.viewer(userId, viewerId)
+        if (locked[targetId] == null) fail(ErrorCode.BUNCH_DELETED)
         if (blockRepository.findByBlockerBunchIdAndBlockedBunchId(viewerId, targetId) == null) {
             blockRepository.save(
                 BunchBlock(
@@ -248,7 +249,7 @@ class BunchSocialService(
         prepareMutation(userId, viewerId, request.targetBunchId)
         val locked = lockPair(viewerId, request.targetBunchId)
         access.viewer(userId, viewerId)
-        if (locked[request.targetBunchId] == null) fail(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
+        if (locked[request.targetBunchId] == null) fail(ErrorCode.BUNCH_DELETED)
         access.visible(viewerId, request.targetBunchId)
 
         val now = clock.instant().truncatedTo(ChronoUnit.MICROS)

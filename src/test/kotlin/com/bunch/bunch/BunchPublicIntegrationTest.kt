@@ -77,7 +77,7 @@ class BunchPublicIntegrationTest : BunchIntegrationSupport() {
         assertThat(profile.path("followId").isNull).isTrue()
         assertThat(profile.path("permissions").fieldNames().asSequence().toSet()).containsExactlyInAnyOrder(
             "canEditProfile", "canDeleteBunch", "canManageRoles", "canTransferOwner",
-            "canBlock", "canInvite", "canLeave"
+            "canBlock", "canUnblock", "canInvite", "canLeave"
         )
         assertThat(profile.path("permissions").path("canEditProfile").asBoolean()).isFalse()
         assertThat(profile.path("permissions").path("canDeleteBunch").asBoolean()).isFalse()
@@ -139,7 +139,7 @@ class BunchPublicIntegrationTest : BunchIntegrationSupport() {
             read(viewerOwner, target, it, viewer).error(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
         }
         read(owner, viewer, "home", target).error(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
-        read(visitor, Long.MAX_VALUE, "home").error(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
+        read(visitor, Long.MAX_VALUE, "home").error(ErrorCode.BUNCH_DELETED)
 
         val privateTarget = create(owner).id
         val privateBundle = published(privateTarget, owner, "PUBLIC")

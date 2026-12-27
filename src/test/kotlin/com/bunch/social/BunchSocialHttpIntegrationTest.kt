@@ -442,7 +442,7 @@ class BunchSocialHttpIntegrationTest : BunchIntegrationSupport() {
             get(followersPath(Long.MAX_VALUE))
                 .header(HttpHeaders.AUTHORIZATION, access)
                 .param("viewerBunchId", viewerBunch.toString())
-        ).expectError(ErrorCode.BUNCH_PROFILE_UNAVAILABLE)
+        ).expectError(ErrorCode.BUNCH_DELETED)
     }
 
     @Test
@@ -513,7 +513,7 @@ class BunchSocialHttpIntegrationTest : BunchIntegrationSupport() {
         val ownerAccess = bearer(owner)
         val participantAccess = bearer(participant)
         val blockPath = "/api/v1/bunches/$viewer/blocks/$target"
-        mvc.perform(put(blockPath).header(HttpHeaders.AUTHORIZATION, participantAccess))
+        mvc.perform(delete(blockPath).header(HttpHeaders.AUTHORIZATION, participantAccess).param("blockId", "1"))
             .expectError(ErrorCode.FORBIDDEN)
         mvc.perform(
             post("/api/v1/bunches/$viewer/reports")
@@ -560,7 +560,7 @@ class BunchSocialHttpIntegrationTest : BunchIntegrationSupport() {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"targetBunchId":$target,"reason":"SPAM","detail":" 세 번째 확인 "}""")
         ).expectError(ErrorCode.BUNCH_REPORT_LIMIT_EXCEEDED)
-        mvc.perform(put(blockPath).header(HttpHeaders.AUTHORIZATION, ownerAccess))
+        mvc.perform(put(blockPath).header(HttpHeaders.AUTHORIZATION, participantAccess))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data").isEmpty)
         val list = mvc.perform(

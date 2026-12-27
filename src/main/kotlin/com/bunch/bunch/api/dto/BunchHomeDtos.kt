@@ -53,6 +53,7 @@ data class BunchPermissions(
     val canManageRoles: Boolean,
     val canTransferOwner: Boolean,
     val canBlock: Boolean,
+    val canUnblock: Boolean,
     val canInvite: Boolean,
     val canLeave: Boolean
 )

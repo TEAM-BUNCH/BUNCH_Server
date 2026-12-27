@@ -87,7 +87,8 @@ class BunchHomeService(
         canDeleteBunch = internal && role == MembershipRole.OWNER,
         canManageRoles = internal && role == MembershipRole.OWNER,
         canTransferOwner = internal && role == MembershipRole.OWNER,
-        canBlock = role == MembershipRole.OWNER || role == MembershipRole.CO_OWNER,
+        canBlock = role != null,
+        canUnblock = role == MembershipRole.OWNER || role == MembershipRole.CO_OWNER,
         canInvite = internal,
         canLeave = internal
     )
