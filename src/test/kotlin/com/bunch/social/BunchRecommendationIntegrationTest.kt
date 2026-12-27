@@ -77,20 +77,38 @@ class BunchRecommendationIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `suspended bunch still counts as a following bunch`() {
+    fun `a suspended bunch is not named as the reason and not counted`() {
         val viewer = member()
         val mine = create(viewer, "Mine").id
-        val m1 = publicBunch("MidOne", bundle = false)
-        val m2 = publicBunch("MidTwo", bundle = false)
+        val visible = publicBunch("Walkers", bundle = false)
+        val suspended = publicBunch("Restricted", bundle = false)
         val candidate = publicBunch("Candidate")
-        listOf(m1, m2).forEach { follow(mine, it) }
-        follow(m1, candidate)
-        follow(m2, candidate)
-        suspend(m2)
+        listOf(visible, suspended).forEach { follow(mine, it) }
+        follow(visible, candidate)
+        follow(suspended, candidate)
+        suspend(suspended)
 
         val item = recommendations.recommend(viewer).items.single()
 
-        assertThat(item.reason.count).isEqualTo(2)
+        assertThat(item.reason.type).isEqualTo(RecommendationReasonType.FOLLOWED_BY_ONE)
+        assertThat(item.reason.bunchName).isEqualTo("Walkers")
+    }
+
+    @Test
+    fun `a bunch known only through a suspended bunch falls back to the recent bundle reason`() {
+        val viewer = member()
+        val mine = create(viewer, "Mine").id
+        val suspended = publicBunch("Restricted", bundle = false)
+        val candidate = publicBunch("Candidate")
+        follow(mine, suspended)
+        follow(suspended, candidate)
+        suspend(suspended)
+
+        val item = recommendations.recommend(viewer).items.single()
+
+        assertThat(item.bunch.id).isEqualTo(candidate)
+        assertThat(item.reason.type).isEqualTo(RecommendationReasonType.RECENT_BUNDLE)
+        assertThat(item.reason.bunchName).isNull()
     }
 
     @Test
