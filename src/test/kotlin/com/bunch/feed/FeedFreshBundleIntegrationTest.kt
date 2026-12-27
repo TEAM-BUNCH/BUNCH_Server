@@ -4,18 +4,26 @@ import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.feed.api.dto.FeedAdvertisementItem
 import com.bunch.feed.api.dto.FeedBundleItem
 import com.bunch.feed.api.dto.FeedResponse
+import com.bunch.feed.application.FeedFreshBundleService
 import com.bunch.feed.application.FeedService
+import com.bunch.member.application.MemberWithdrawalService
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import java.sql.Timestamp
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Feed 6.1.1 logic 7, 6.1.4 logic 2, 6.1.5 logic 2: a bunch's just-published bundles lead its members' feed once. */
 @SpringBootTest
@@ -23,6 +31,15 @@ import java.util.UUID
 class FeedFreshBundleIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var feed: FeedService
+
+    @Autowired
+    private lateinit var freshBundles: FeedFreshBundleService
+
+    @Autowired
+    private lateinit var withdrawals: MemberWithdrawalService
+
+    @Autowired
+    private lateinit var transactions: PlatformTransactionManager
 
     private val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
 
@@ -193,6 +210,76 @@ class FeedFreshBundleIntegrationTest : BunchIntegrationSupport() {
 
         jdbc.update("DELETE FROM bundles")
 
+        assertThat(count("feed_fresh_bundle_views")).isZero()
+    }
+
+    @Test
+    fun `an older bundle never shown is found behind two hundred shown ones`() {
+        val owner = member()
+        val bunch = currentBunch(owner)
+        val oldest = published(bunch, owner, ago(Duration.ofMinutes(300)))
+        repeat(200) { published(bunch, owner, ago(Duration.ofMinutes(it + 1L))) }
+        jdbc.update(
+            """INSERT INTO feed_fresh_bundle_views (member_id, bundle_id, seen_at)
+            SELECT ?, id, now() FROM bundles WHERE id <> ?""",
+            owner, oldest
+        )
+
+        val page = feed.get(owner)
+
+        assertThat(page.bundleIds()).containsExactly(oldest)
+        assertThat(page.bundles().single().justUploaded).isTrue()
+    }
+
+    @Test
+    fun `one response carries the fifty newest and the next new feed the rest`() {
+        val owner = member()
+        val bunch = currentBunch(owner)
+        val newestFirst = (1L..51L).map { published(bunch, owner, ago(Duration.ofMinutes(it))) }
+
+        assertThat(feed.get(owner).bundleIds()).containsExactlyElementsOf(newestFirst.take(50))
+        assertThat(feed.get(owner).bundleIds()).containsExactly(newestFirst.last())
+    }
+
+    @Test
+    fun `withdrawal removes the member's records and keeps those of others`() {
+        val owner = member()
+        val bunch = currentBunch(owner)
+        val guest = member()
+        join(guest, issue(owner, bunch))
+        bunches.updateLastUsed(guest, bunch)
+        published(bunch, owner, ago(Duration.ofMinutes(5)))
+        feed.get(owner)
+        feed.get(guest)
+
+        withdrawals.withdraw(guest)
+
+        assertThat(count("feed_fresh_bundle_views WHERE member_id = $guest")).isZero()
+        assertThat(count("feed_fresh_bundle_views WHERE member_id = $owner")).isEqualTo(1)
+    }
+
+    @Test
+    fun `a feed request running beside a withdrawal records nothing`() {
+        val owner = member()
+        val bunch = currentBunch(owner)
+        published(bunch, owner, ago(Duration.ofMinutes(5)))
+        val candidates = freshBundles.candidates(owner, bunch, now)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val claim = TransactionTemplate(transactions).execute {
+                // What the withdrawal holds and changes, not committed yet.
+                jdbc.queryForList("SELECT id FROM members WHERE id = ? FOR NO KEY UPDATE", owner)
+                jdbc.update("UPDATE members SET account_status = 'WITHDRAWN' WHERE id = ?", owner)
+                val running = executor.submit<Int> { freshBundles.claim(owner, candidates).size }
+                assertThatThrownBy { running.get(500, TimeUnit.MILLISECONDS) }
+                    .isInstanceOf(TimeoutException::class.java)
+                running
+            }!!
+
+            assertThat(claim.get(10, TimeUnit.SECONDS)).isZero()
+        } finally {
+            executor.shutdownNow()
+        }
         assertThat(count("feed_fresh_bundle_views")).isZero()
     }
 
