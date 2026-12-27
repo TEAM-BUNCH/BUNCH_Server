@@ -30,6 +30,8 @@ class BunchRecentSearchService(
     @Transactional(readOnly = true)
     fun list(userId: Long): RecentBunchSearchList {
         val currentId = access.current(userId)?.bunch?.id ?: return RecentBunchSearchList(emptyList())
+        // Nothing of the search screen is answered in the name of a suspended bunch (feed 6.4.1).
+        suspensions.requireNotSuspended(currentId)
         val ids = recent.findTargetIds(userId, currentId)
         val listed = reachable(currentId, ids)
         if (listed.isEmpty()) return RecentBunchSearchList(emptyList())
