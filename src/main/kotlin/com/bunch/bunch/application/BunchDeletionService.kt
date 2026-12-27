@@ -51,7 +51,8 @@ class BunchDeletionService(
     private val realtimeSessions: BundleRealtimeService,
     private val entityManager: EntityManager,
     private val events: ApplicationEventPublisher,
-    private val clock: Clock
+    private val clock: Clock,
+    private val suspensions: BunchSuspensionGuard
 ) {
     @Transactional
     fun delete(
@@ -90,6 +91,9 @@ class BunchDeletionService(
                 mapOf("membershipVersion" to bunch.membershipVersion)
             )
         }
+        // A suspended bunch may be deleted only by a main manager who is alone in it (5.2.6 logic 5,
+        // admin 9.3.12 logic 3). Judged under the bunch lock, so nobody joins in between.
+        if (memberships.countByBunchIdAndStatus(bunchId) > 1) suspensions.requireNotSuspended(bunchId)
 
         val bunchName = bunch.name
         val recipients = memberships
