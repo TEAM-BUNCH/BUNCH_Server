@@ -47,7 +47,8 @@ query의 `viewerBunchId`·`currentBunchId` 선택 정책을 대체한다. 이 �
   아니면 `EXTERNAL`이며, 대상 소속의 역할·권한을 현재 명의에 합치지 않는다.
 - ACTIVE 소속이 하나도 없으면 `currentBunchId:null`인 `EXTERNAL` 문맥으로 공개 대상의
   기본 프로필을 읽을 수 있다. 비공개 미승인 대상은 기본 정보·count·실제 stage만 제공하고
-  세 read flag는 `false`다. 대상 차단·삭제 등 기존 외부 unavailable 판정은 유지한다.
+  세 read flag는 `false`다. 차단 관계인 대상은 `BUNCH_009`, 삭제된 대상은
+  `BUNCH_014`다(5.10.1, 5.10.6).
 
 ### 홈·프로필 단일 경로와 `BunchHomeResponse`
 
@@ -86,9 +87,9 @@ query의 `viewerBunchId`·`currentBunchId` 선택 정책을 대체한다. 이 �
   또는 서버 현재 번치가 대상의 승인된 follower인 경우 `true`, 비공개 미승인 외부 조회는
   모두 `false`다. 사진함·초안·PRIVATE 발행본은 어떤 외부 flag로도 열리지 않는다.
 - `permissions`의 내부 값은 기존 현재 소속 권한을 유지한다. 외부에서는 target의 역할을
-  노출하거나 사용하지 않는다. `canBlock`만 서버 현재 번치의 `ACTIVE` membership 역할이
-  `OWNER` 또는 `CO_OWNER`이면 표시 가능한 다른 번치 대상에 `true`이고, 현재 소속이 없으면
-  `false`다. 외부의 나머지 여섯 target action(`canEditProfile`, `canDeleteBunch`,
+  노출하거나 사용하지 않는다. `canBlock`과 `canUnblock`만 서버 현재 번치의 `ACTIVE` membership을 따른다.
+  `canBlock`은 역할과 관계없이 `true`, `canUnblock`은 `OWNER` 또는 `CO_OWNER`이면 `true`이고(5.10.4, 5.7.2),
+  현재 소속이 없으면 둘 다 `false`다. 외부의 나머지 여섯 target action(`canEditProfile`, `canDeleteBunch`,
   `canManageRoles`, `canTransferOwner`, `canInvite`, `canLeave`)은 항상 `false`다.
 
 ### 멤버·발행본 읽기

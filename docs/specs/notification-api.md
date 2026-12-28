@@ -91,6 +91,7 @@ open은 `{bunchId}` inbox 범위와 `{notificationId}` persisted inbox ID로 해
 읽음 저장이 성공한 뒤 이동 검사가 실패해도 읽음을 되돌리지 않는다. 읽음 저장 자체가 실패하면 이동하지 않는다.
 알림 소유권과 기존 행의 `readAt`은 원래 inbox 번치에 그대로 남기며, open이 행을 다른 번치로
 이동·복제하거나 current를 변경하지 않는다.
+대상이 삭제됐거나(`BUNCH_014`) 차단 관계면(`BUNCH_009`) open은 모두 `available:false`다(5.12.2).
 `BUNCH_HOME` target은 unified `targetAvailable`로 대상 존재·차단·공개 정책을 다시 확인하며,
 현재 대상 번치의 Membership이 없어도 최소 EXTERNAL 홈을 연다. `MEMBERS` target은 같은 current
 문맥의 멤버 접근 flag(`canViewMembers`)가 허용될 때만 최소 멤버 목록을 연다. 역할 안내·초안

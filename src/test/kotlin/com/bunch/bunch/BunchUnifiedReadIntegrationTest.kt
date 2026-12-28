@@ -511,7 +511,7 @@ class BunchUnifiedReadIntegrationTest : BunchIntegrationSupport() {
         )
         private val PERMISSION_KEYS = setOf(
             "canEditProfile", "canDeleteBunch", "canManageRoles", "canTransferOwner", "canBlock",
-            "canInvite", "canLeave"
+            "canUnblock", "canInvite", "canLeave"
         )
         private val MEMBER_KEYS = setOf("memberId", "nickname", "imageUrl", "role")
     }

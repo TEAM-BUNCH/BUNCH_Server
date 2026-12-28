@@ -144,6 +144,19 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `a bunch deleted while suspended is answered as deleted`() {
+        val scene = scene()
+        val path = "/api/v1/bunches/${scene.outsiderBunch}/home"
+        suspend(scene.outsiderBunch)
+        read(scene.owner, path).refused(ErrorCode.BUNCH_PROFILE_SUSPENDED)
+
+        jdbc.update("DELETE FROM bunch_memberships WHERE bunch_id = ?", scene.outsiderBunch)
+        jdbc.update("DELETE FROM bunches WHERE id = ?", scene.outsiderBunch)
+
+        read(scene.owner, path).refused(ErrorCode.BUNCH_DELETED)
+    }
+
+    @Test
     fun `others are not shown a suspended bunch and cannot follow or join it`() {
         val scene = scene()
         val invitation = issue(scene.owner, scene.bunch)

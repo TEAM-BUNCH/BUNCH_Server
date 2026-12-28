@@ -141,6 +141,7 @@ class NotificationService(
         } catch (ex: BusinessException) {
             if (ex.errorCode !in setOf(
                     ErrorCode.BUNCH_PROFILE_UNAVAILABLE,
+                    ErrorCode.BUNCH_DELETED,
                     ErrorCode.BUNCH_ACCESS_UNAVAILABLE,
                     ErrorCode.FORBIDDEN
                 )

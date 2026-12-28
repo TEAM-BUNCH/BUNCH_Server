@@ -62,7 +62,7 @@ class BunchSocialSafetyIntegrationTest : BunchIntegrationSupport() {
     private lateinit var transactionManager: PlatformTransactionManager
 
     @Test
-    fun `only owner and co-owner may block while every active member may list blocks`() {
+    fun `every active member may block and list while only owner and co-owner may unblock`() {
         val owner = member()
         val viewer = publicBunch(owner)
         val coOwner = member()
@@ -79,9 +79,7 @@ class BunchSocialSafetyIntegrationTest : BunchIntegrationSupport() {
         publicBunch(inactiveMember)
         val target = publicBunch(member())
 
-        assertError(ErrorCode.FORBIDDEN) { social.block(activeMember, viewer, target) }
-
-        social.block(coOwner, viewer, target)
+        social.block(activeMember, viewer, target)
         val listed = social.blocks(activeMember, viewer, 0, 20)
         assertThat(listed.items).hasSize(1)
         assertThat(listed.items.single().bunch.id).isEqualTo(target)
@@ -96,6 +94,9 @@ class BunchSocialSafetyIntegrationTest : BunchIntegrationSupport() {
         )
         assertError(ErrorCode.FORBIDDEN) { social.blocks(inactiveMember, viewer, 0, 20) }
 
+        assertError(ErrorCode.FORBIDDEN) {
+            social.unblock(activeMember, viewer, target, listed.items.single().id)
+        }
         social.unblock(coOwner, viewer, target, listed.items.single().id)
         assertThat(social.blocks(owner, viewer, 0, 20).items).isEmpty()
     }
@@ -417,16 +418,12 @@ class BunchSocialSafetyIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `a waiting block rechecks a downgraded co-owner role after the pair lock`() {
+    fun `a member removed while the block waits for the pair lock does not block`() {
         val owner = member()
         val viewer = publicBunch(owner)
-        val coOwner = member()
-        join(coOwner, issue(owner, viewer))
-        jdbc.update(
-            "UPDATE bunch_memberships SET role = 'CO_OWNER' WHERE bunch_id = ? AND member_id = ?",
-            viewer,
-            coOwner
-        )
+        val mate = member()
+        join(mate, issue(owner, viewer))
+        publicBunch(mate)
         val target = publicBunch(member())
         val executor = Executors.newSingleThreadExecutor()
 
@@ -440,7 +437,52 @@ class BunchSocialSafetyIntegrationTest : BunchIntegrationSupport() {
                 )
                 val holderPid = jdbc.queryForObject("SELECT pg_backend_pid()", Int::class.java)!!
                 blocked = executor.submit<Result<Unit>> {
-                    runCatching { social.block(coOwner, viewer, target) }
+                    runCatching { social.block(mate, viewer, target) }
+                }
+                awaitBlockedBy(holderPid)
+                jdbc.update(
+                    "UPDATE bunch_memberships SET status = 'LEFT', ended_at = now() " +
+                        "WHERE bunch_id = ? AND member_id = ?",
+                    viewer,
+                    mate
+                )
+            }
+
+            val error = blocked.get(10, TimeUnit.SECONDS).exceptionOrNull() as BusinessException
+            assertThat(error.errorCode).isEqualTo(ErrorCode.FORBIDDEN)
+            assertThat(blocks.blocked(viewer, target)).isFalse()
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a waiting unblock rechecks a downgraded co-owner role after the pair lock`() {
+        val owner = member()
+        val viewer = publicBunch(owner)
+        val coOwner = member()
+        join(coOwner, issue(owner, viewer))
+        jdbc.update(
+            "UPDATE bunch_memberships SET role = 'CO_OWNER' WHERE bunch_id = ? AND member_id = ?",
+            viewer,
+            coOwner
+        )
+        val target = publicBunch(member())
+        social.block(coOwner, viewer, target)
+        val blockId = social.blocks(coOwner, viewer, 0, 20).items.single().id
+        val executor = Executors.newSingleThreadExecutor()
+
+        try {
+            lateinit var unblocked: Future<Result<Unit>>
+            TransactionTemplate(transactionManager).executeWithoutResult {
+                jdbc.queryForList(
+                    "SELECT id FROM bunches WHERE id IN (?, ?) ORDER BY id FOR UPDATE",
+                    viewer,
+                    target
+                )
+                val holderPid = jdbc.queryForObject("SELECT pg_backend_pid()", Int::class.java)!!
+                unblocked = executor.submit<Result<Unit>> {
+                    runCatching { social.unblock(coOwner, viewer, target, blockId) }
                 }
                 awaitBlockedBy(holderPid)
                 jdbc.update(
@@ -450,12 +492,12 @@ class BunchSocialSafetyIntegrationTest : BunchIntegrationSupport() {
                 )
             }
 
-            val outcome = blocked.get(10, TimeUnit.SECONDS)
+            val outcome = unblocked.get(10, TimeUnit.SECONDS)
             assertThat(outcome.isFailure).isTrue()
             val error = outcome.exceptionOrNull()
             assertThat(error).isInstanceOf(BusinessException::class.java)
             assertThat((error as BusinessException).errorCode).isEqualTo(ErrorCode.FORBIDDEN)
-            assertThat(blocks.findByBlockerBunchIdAndBlockedBunchId(viewer, target)).isNull()
+            assertThat(blocks.findByBlockerBunchIdAndBlockedBunchId(viewer, target)).isNotNull()
         } finally {
             executor.shutdownNow()
             check(executor.awaitTermination(10, TimeUnit.SECONDS))
