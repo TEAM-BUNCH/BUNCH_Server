@@ -1,5 +1,6 @@
 package com.bunch.social.application
 
+import com.bunch.bunch.application.BunchSuspensionGuard
 import com.bunch.global.image.ImageUrls
 import com.bunch.social.api.dto.BunchSocialCard
 import com.bunch.social.api.dto.FollowResult
@@ -23,13 +24,17 @@ class BunchRecommendationService(
     private val recommendations: BunchRecommendationRepository,
     private val cards: BunchFollowRepository,
     private val imageUrls: ImageUrls,
-    private val clock: Clock
+    private val clock: Clock,
+    private val suspensions: BunchSuspensionGuard
 ) {
     // Chosen anew at every call and kept nowhere (feed 6.4.3 logic 5). java.util.Random works on the slim runtime too.
     @Transactional(readOnly = true)
     fun recommend(userId: Long, random: Random = Random()): RecommendedBunchList {
         // Without a bunch nothing is followed and no member is shared, so only the recent bundles fill the list.
-        val viewerBunchId = access.current(userId)?.bunch?.id ?: NO_BUNCH
+        val currentId = access.current(userId)?.bunch?.id
+        // Nothing of the search screen is answered in the name of a suspended bunch (feed 6.4.1).
+        currentId?.let(suspensions::requireNotSuspended)
+        val viewerBunchId = currentId ?: NO_BUNCH
         val known = recommendations.findKnown(viewerBunchId)
         val followedBy = if (known.isEmpty()) emptyMap() else
             recommendations.findFollowedBy(viewerBunchId, known).groupBy { it.candidateId }

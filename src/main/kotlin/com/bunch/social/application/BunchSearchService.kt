@@ -1,5 +1,6 @@
 package com.bunch.social.application
 
+import com.bunch.bunch.application.BunchSuspensionGuard
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageUrls
@@ -19,7 +20,8 @@ class BunchSearchService(
     private val access: BunchSocialAccessService,
     private val search: BunchSearchRepository,
     private val follows: BunchFollowRepository,
-    private val imageUrls: ImageUrls
+    private val imageUrls: ImageUrls,
+    private val suspensions: BunchSuspensionGuard
 ) {
     @Transactional(readOnly = true)
     fun search(
@@ -33,6 +35,8 @@ class BunchSearchService(
         if (name.codePointCount(0, name.length) !in 1..MAX_QUERY_LENGTH) fail()
         if (page < 0 || size !in 1..MAX_PAGE_SIZE || page.toLong() * size > Int.MAX_VALUE) fail()
         val currentId = access.current(userId)?.bunch?.id
+        // 이용 제한된 번치를 보고 있으면 검색 화면의 요청을 거부합니다(피드 6.4.1 예외 처리). 번치가 없으면 검색할 수 있습니다.
+        currentId?.let(suspensions::requireNotSuspended)
         // %와 _는 글자 그대로 찾습니다.
         val literal = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         val result = search.search(currentId, name, "$literal%", "%$literal%", PageRequest.of(page, size))
