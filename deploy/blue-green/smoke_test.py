@@ -26,7 +26,82 @@ ROOT = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location('blue_green_smoke_deploy', ROOT / 'deploy.py')
 deploy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(deploy)
-TEST_IMAGE = 'public.ecr.aws/docker/library/python:3.12-alpine'
+# Both sources are Docker Official Images. Prefer the existing ECR mirror,
+# but retry/fall back only for transient registry limits, not bad tags or auth.
+REGISTRIES = ('public.ecr.aws/docker/library/', 'docker.io/library/')
+TRANSIENT_PULL_ERRORS = ('data limit exceeded', 'toomanyrequests',
+                         'too many requests', '429 too many requests',
+                         'rate limit', '503 service unavailable',
+                         '502 bad gateway', '504 gateway timeout')
+
+
+def pull_fixture_image(name, env):
+    images = [registry + name for registry in REGISTRIES]
+    for round_number in range(2):
+        for image in images:
+            result = subprocess.run(['docker', 'pull', image], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(result.stdout, end='', flush=True)
+            if result.returncode == 0:
+                return image
+            if not any(error in result.stdout.lower() for error in TRANSIENT_PULL_ERRORS):
+                result.check_returncode()
+            print(f'Transient fixture pull failure for {image}.', flush=True)
+        if round_number == 0:
+            time.sleep(5)
+    raise RuntimeError(f'All official registry attempts failed for {name}.')
+
+
+class FixturePullTest(unittest.TestCase):
+    def call(self, results):
+        with patch.object(subprocess, 'run', side_effect=results) as run, \
+                patch.object(time, 'sleep') as sleep:
+            image = pull_fixture_image('python:3.12-alpine', {'DOCKER_CONFIG': '/isolated'})
+        return image, run, sleep
+
+    def test_primary_success(self):
+        image, run, sleep = self.call([subprocess.CompletedProcess([], 0, stdout='pulled')])
+        self.assertEqual(image, 'public.ecr.aws/docker/library/python:3.12-alpine')
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args.kwargs['env'], {'DOCKER_CONFIG': '/isolated'})
+        sleep.assert_not_called()
+
+    def test_rate_limit_falls_back_to_official_docker_hub(self):
+        image, run, sleep = self.call([
+            subprocess.CompletedProcess([], 1, stdout='Error: Data limit exceeded'),
+            subprocess.CompletedProcess([], 0, stdout='pulled'),
+        ])
+        self.assertEqual(image, 'docker.io/library/python:3.12-alpine')
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_not_called()
+
+    def test_both_registries_rate_limited_retry_once(self):
+        image, run, sleep = self.call([
+            subprocess.CompletedProcess([], 1, stdout='Data limit exceeded'),
+            subprocess.CompletedProcess([], 1, stdout='toomanyrequests'),
+            subprocess.CompletedProcess([], 0, stdout='pulled'),
+        ])
+        self.assertEqual(image, 'public.ecr.aws/docker/library/python:3.12-alpine')
+        self.assertEqual(run.call_count, 3)
+        sleep.assert_called_once_with(5)
+
+    def test_invalid_image_is_not_retried(self):
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 1, stdout='manifest unknown')) as run, patch.object(time, 'sleep') as sleep:
+            with self.assertRaises(subprocess.CalledProcessError):
+                pull_fixture_image('python:invalid', {})
+        self.assertEqual(run.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_exhaustion_fails(self):
+        with patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 1, stdout='Data limit exceeded')) as run, patch.object(time, 'sleep') as sleep:
+            with self.assertRaisesRegex(RuntimeError, 'All official registry attempts failed'):
+                pull_fixture_image('python:3.12-alpine', {})
+        self.assertEqual(run.call_count, 4)
+        sleep.assert_called_once_with(5)
+
+
 
 # Files are mounted into the official Python image; no package installation,
 # custom registry, privileged containers or application build is required.
@@ -156,11 +231,11 @@ services:
   app_green:
     hostname: green
   nginx:
-    image: public.ecr.aws/docker/library/nginx:stable-alpine
+    image: ${SMOKE_NGINX_IMAGE}
     ports:
       - "127.0.0.1::8080"
 ''')
-        for name, value in (('ASSETS', self.assets), ('IMAGE', TEST_IMAGE), ('DRAIN_SECONDS', 4)):
+        for name, value in (('ASSETS', self.assets), ('DRAIN_SECONDS', 4)):
             patcher = patch.object(deploy, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -177,6 +252,15 @@ services:
             check=True, capture_output=True, text=True).stdout.strip()
         self.deployment.env.update(DOCKER_CONFIG=str(docker_config), DOCKER_HOST=endpoint)
         self.deployment.env.pop('DOCKER_CONTEXT', None)
+        # Resolve both fixtures before starting any containers. Subsequent deploys
+        # keep the selected image and the real Compose pull path.
+        image = pull_fixture_image('python:3.12-alpine', self.deployment.env)
+        nginx_image = pull_fixture_image('nginx:stable-alpine', self.deployment.env)
+        patcher = patch.object(deploy, 'IMAGE', image)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.deployment.image = image
+        self.deployment.env.update(APP_IMAGE=image, SMOKE_NGINX_IMAGE=nginx_image)
         self.deployment.compose.extend(['-f', str(test_overlay)])
         # Registered before startup so assertion, setup and command failures
         # clean up exactly this random project, never any unrelated resources.
