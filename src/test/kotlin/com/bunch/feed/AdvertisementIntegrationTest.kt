@@ -435,7 +435,7 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
         listOf(listOf(0), listOf(7), listOf(6, 6), listOf(6, 3)).forEach { slots ->
             assertError(ErrorCode.INVALID_INPUT) { advertisements.selectForFeed(visitor, 6, slots, null) }
         }
-        assertError(ErrorCode.INVALID_INPUT) { advertisements.selectForFeed(visitor, 51, emptyList(), null) }
+        assertError(ErrorCode.INVALID_INPUT) { advertisements.selectForFeed(visitor, 101, emptyList(), null) }
         assertError(ErrorCode.INVALID_INPUT) { advertisements.selectForFeed(visitor, -1, emptyList(), null) }
         assertError(ErrorCode.INVALID_INPUT) { advertisements.selectForFeed(visitor, 6, listOf(6), 0) }
         assertError(ErrorCode.SIGNUP_INCOMPLETE) {

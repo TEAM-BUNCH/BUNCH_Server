@@ -50,7 +50,7 @@ class FeedCursorCodecTest {
             lastId = Long.MAX_VALUE - 3,
             viewerId = longest.memberId,
             currentBunchId = longest.currentBunchId,
-            bundleCount = Long.MAX_VALUE - 60,
+            bundleCount = Long.MAX_VALUE - 110,
             lastAdId = Long.MAX_VALUE,
             shownAdIds = List(FeedCursor.MAX_SHOWN_ADS) { Long.MAX_VALUE - it }
         )

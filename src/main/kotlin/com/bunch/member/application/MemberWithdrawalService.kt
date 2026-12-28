@@ -55,6 +55,7 @@ class MemberWithdrawalService(
     private val notifications: NotificationService,
     private val accessNotices: BunchAccessNoticeService,
     private val recentSearches: BunchRecentSearchService,
+    private val cleanups: List<WithdrawalCleanup>,
     private val reportSnapshots: ReportSnapshotRecorder,
     private val suspensions: MemberSuspensionRepository,
     private val imageAssets: ImageAssetService,
@@ -127,6 +128,7 @@ class MemberWithdrawalService(
         notifications.removeAllOf(memberId)
         accessNotices.removeAllOf(memberId)
         recentSearches.removeAllOf(memberId)
+        cleanups.forEach { it.removeAllOf(memberId) }
         actionRequests.deleteByMemberId(memberId)
         identities.deleteByMemberId(memberId)
         consents.deleteByMemberId(memberId)

@@ -7,7 +7,7 @@ GET 피드 페이지·광고 간격·커서 계산은 #95가 소유한다. 간�
 ## 노출과 내부 조립 API
 
 `AdvertisementService.selectForFeed(userId, bundleCount, slots, lastAdId, shownInFeed)`에서
-bundleCount는 이번 페이지 번들 수(0..50), slots는 광고를 붙일 번들 뒤의
+bundleCount는 이번 페이지 번들 수(0..100. 한 페이지는 최대 50개에 방금 업로드된 번들이 앞에 더해진다), slots는 광고를 붙일 번들 뒤의
 1-based 위치 목록(오름차순·중복 없음), lastAdId는 이전 실제 노출 광고 ID다.
 B는 페이지·FOLLOWING/PUBLIC 경계를 넘는 누적 번들 수로 slots를 계산한다. 간격은 기본 4번들이며
 `bunch.feed.advertisement-interval`(`BUNCH_FEED_ADVERTISEMENT_INTERVAL`)로 바꾼다.
@@ -18,6 +18,8 @@ B는 페이지·FOLLOWING/PUBLIC 경계를 넘는 누적 번들 수로 slots를 
 광고가 없는 응답도 nullable batch가 아닌 빈 placements를 반환한다.
 생략한 슬롯은 placements에 없으며 lastAdId는 마지막 실제 노출 ID를 유지한다.
 광고는 번들 page size에 포함하지 않고 bundleCount=0이면 광고를 반환하지 않는다.
+방금 업로드되어 맨 위에 보여준 우리 번치 번들([피드 API](feed-api.md))도 번들 1개로 센다(6.1.5 로직 2).
+새로고침하거나 앱을 다시 열어 그 번들이 빠지면 남은 번들로 처음부터 다시 센다.
 
 매 호출 DB에서 노출 중인 광고(활성이고 노출 기간 안. 기간이 없는 광고는 활성이면 노출) 중
 회원 개인 숨김을 제외한 후보를 새로 읽는다. 기간은 [어드민 번치 스팟](admin-spot.md)이 정한다.
