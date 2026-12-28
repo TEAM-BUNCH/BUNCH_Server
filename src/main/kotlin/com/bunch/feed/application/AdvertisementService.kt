@@ -12,6 +12,7 @@ import com.bunch.feed.api.dto.AdvertisementBatchResponse
 import com.bunch.feed.api.dto.AdvertisementLikeResponse
 import com.bunch.feed.api.dto.AdvertisementPlacement
 import com.bunch.feed.api.dto.AdvertisementResponse
+import com.bunch.feed.api.dto.FeedCursor
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageUrls
@@ -50,7 +51,7 @@ class AdvertisementService(
         lastAdId: Long?,
         shownInFeed: Set<Long> = emptySet()
     ): AdvertisementBatchResponse {
-        if (bundleCount !in 0..50 || slots.any { it !in 1..bundleCount } ||
+        if (bundleCount !in 0..FeedCursor.MAX_BUNDLES_PER_RESPONSE || slots.any { it !in 1..bundleCount } ||
             slots.zipWithNext().any { (left, right) -> left >= right } ||
             (lastAdId != null && lastAdId <= 0)
         ) fail(ErrorCode.INVALID_INPUT)

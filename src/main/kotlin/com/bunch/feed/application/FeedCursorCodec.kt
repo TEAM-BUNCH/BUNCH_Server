@@ -29,7 +29,7 @@ class FeedCursorCodec @Autowired constructor(
         val cursor = cursors.decode(token, 4096, FeedCursor::class.java)
         if (cursor.version != 1 || cursor.viewerId != viewer.memberId ||
             cursor.anchorTime < EARLIEST || cursor.anchorTime > now ||
-            cursor.bundleCount <= 0 || cursor.bundleCount > Long.MAX_VALUE - 50 ||
+            cursor.bundleCount <= 0 || cursor.bundleCount > Long.MAX_VALUE - FeedCursor.MAX_BUNDLES_PER_RESPONSE ||
             (cursor.lastAdId != null && cursor.lastAdId <= 0) ||
             cursor.shownAdIds.size > FeedCursor.MAX_SHOWN_ADS || cursor.shownAdIds.any { it <= 0 } ||
             (cursor.lastTime == null) != (cursor.lastId == null) ||

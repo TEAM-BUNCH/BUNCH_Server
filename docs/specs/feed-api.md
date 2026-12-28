@@ -20,7 +20,7 @@ APPROVED 팔로우 대상만 허용하며 차단·레거시 전역 BUNCH/BUNDLE 
 
 | 입력 | 계약 |
 | --- | --- |
-| `size` | 번들 수, 기본 20, 1..50. 광고·구간 안내는 미포함. 이어받을 때 변경 가능 |
+| `size` | 번들 수, 기본 20, 1..50. 광고·구간 안내·방금 업로드된 번들은 미포함. 이어받을 때 변경 가능 |
 | `cursor` | 생략하면 새 조회. 응답의 `nextCursor`를 그대로 전달. 빈 문자열·해석 불가·잘못된 구조는 400 |
 
 `data`는 `{anchorTime, currentBunchId, canInteract, size, bundleCount, items,
@@ -29,7 +29,7 @@ nextCursor, hasNext, endReached}`다. `bundleCount`는 이번 응답의 실제 �
 
 | `type` | 데이터·표시 위치 |
 | --- | --- |
-| `BUNDLE` | `segment: FOLLOWING / PUBLIC`, `bundle` 카드 |
+| `BUNDLE` | `segment: FOLLOWING / PUBLIC`, `bundle` 카드, `justUploaded`(방금 업로드된 우리 번치 번들이면 true) |
 | `ADVERTISEMENT` | `advertisement`: [광고 응답](feed-ads.md). 해당 번들 바로 뒤 |
 | `FOLLOWING_CAUGHT_UP` | 팔로잉 구간 끝 안내 위치. 마지막 팔로잉 번들과 그 뒤 광고 이후, 첫 공개 번들 이전 |
 
@@ -57,6 +57,27 @@ signed URL이고, `bunch.imageUrl`과 `participants[].imageUrl`은 `profile.jpg`
 팔로잉이 페이지 마지막에서 정확히 끝나도 공개 후보를 한 건 조회해 `hasNext`를 판정한다.
 공개 후보가 있으면 다음 커서는 PUBLIC의 시작점이며 첫 공개 카드를 건너뛰지 않는다.
 
+### 방금 업로드된 우리 번치 번들 (#338, 6.1.1 로직 7)
+
+cursor 없는 새 조회의 `items` 맨 앞에, 현재 번치가 방금 발행한 번들 중 이 회원에게 아직 보여주지 않은 것을
+발행 최신순으로 모두 넣는다. `size`에는 세지 않고, 한 응답의 방어 상한은 50개다.
+이어받는 요청(cursor 있음)에는 넣지 않는다. 항목은 `segment=PUBLIC`, `justUploaded=true`다.
+
+| 조건 | 계약 |
+| --- | --- |
+| 대상 | 현재 번치의 발행 번들 중 번들 공개 범위가 「전체 공개」·「일부 공개」(`PUBLIC`)인 것. 「멤버 공개」는 제외 |
+| 기간 | 발행 시각부터 7일 안 |
+| 운영자가 숨긴 번들 | 제외(우리 번치 멤버에게는 다른 화면에서 보이더라도 피드에는 넣지 않는다) |
+| 기록 | 응답에 담는 순간 회원별로 `feed_fresh_bundle_views`에 저장한다. 같은 번치의 다른 멤버가 봤는지와 무관하다 |
+| 다시 보여주기 | 같은 회원의 이후 새 조회에는 빠진다. 동시에 들어온 같은 회원의 요청 중 한 쪽에만 담긴다 |
+| 탈퇴 | 탈퇴 트랜잭션에서 그 회원의 기록을 지운다(7.6.4). 탈퇴와 동시에 들어온 조회도 기록을 남기지 않는다 |
+| 번들 수 | 번들 1개로 센다. 광고 간격(4개마다)과 `bundleCount`, 다음 `cursor`의 누적 번들 수에 포함한다 |
+| 구간 안내 | `FOLLOWING_CAUGHT_UP`의 위치는 이 번들들 뒤로 밀린다 |
+
+앱이 새로고침·앱 재실행 때만 새 조회를 하고 탭을 오갈 때는 목록을 유지한다고 가정한다.
+cursor 없는 조회를 다시 하면(`409 FEED_001` 뒤의 갱신 포함) 이미 보여준 번들은 빠진다.
+응답이 클라이언트에 닿지 못해도 기록은 남는다.
+
 ### 순서·커서 문맥
 
 첫 요청의 `anchorTime`을 마이크로초 정밀도로 고정한다. 팔로잉은
@@ -72,7 +93,8 @@ membershipContext / followingContext / followingSeen / bundleCount / lastAdId / 
 lastAdId는 마지막 실제 광고 ID, shownAdIds는 이 피드에 넣은 광고 ID(최대 100, 넘으면 광고를 더 넣지 않음)다.
 100은 ID가 모두 Long 최대 자릿수여도 서버가 낸 커서가 4,096자 제한을 넘지 않도록 정한 값이다.
 JWT 비밀키·암호화 키·콘텐츠 snapshot·번들 조회 이력·세션 캐시는 추가하지 않는다.
-광고 노출 이력만 [광고 계약](feed-ads.md)에 따라 저장한다.
+광고 노출 이력과 아래 「방금 업로드된 우리 번치 번들」을 보여준 기록만 저장한다.
+광고는 [광고 계약](feed-ads.md)을 따른다.
 커서는 접근 자격 증명이 아니므로 파싱 이후에도 모든 DB 접근 조건을 적용한다.
 
 membershipContext는 정렬된 ACTIVE 소속의 ID·번치 ID·lastUsedAt 지문이다.

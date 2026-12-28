@@ -43,6 +43,7 @@ class FeedService(
     private val likes: SocialLikeService,
     private val comments: SocialCommentService,
     private val advertisements: AdvertisementService,
+    private val freshBundles: FeedFreshBundleService,
     private val clock: Clock,
     @Value("\${bunch.feed.advertisement-interval}") private val advertisementInterval: Int,
     transactionManager: PlatformTransactionManager
@@ -64,19 +65,33 @@ class FeedService(
         val next: FeedCursor,
         val selected: List<Pair<Bundle, FeedSegment>>,
         val cards: Map<Long, FeedBundleCard>,
-        val slots: List<Int>,
         val followingBoundary: Int?,
-        val hasNext: Boolean
+        val hasNext: Boolean,
+        /** Just-published bundles of the current bunch not shown to the member yet; not recorded until [get]. */
+        val fresh: List<Bundle> = emptyList(),
+        /** The ones of [fresh] that this response really carries, once recorded; they lead [selected]. */
+        val freshIds: Set<Long> = emptySet()
     )
 
     fun get(userId: Long, size: Int = 20, cursor: String? = null): FeedResponse {
-        val assembled = requireNotNull(reads.execute { assemble(userId, size, cursor) })
+        val read = requireNotNull(reads.execute { assemble(userId, size, cursor) })
+        // Recorded apart from the read-only snapshot. A bundle a parallel request of the member recorded first
+        // is left out here, so each one is shown once. They lead the page and count as bundles (6.1.5 logic 2).
+        val claimed = freshBundles.claim(userId, read.fresh)
+        val assembled = read.copy(
+            selected = claimed.map { it to FeedSegment.PUBLIC } + read.selected,
+            followingBoundary = read.followingBoundary?.plus(claimed.size),
+            freshIds = claimed.map { it.id }.toSet()
+        )
+        val slots = (1..assembled.selected.size)
+            .filter { (assembled.start.bundleCount + it) % advertisementInterval == 0L }
+            .take(FeedCursor.MAX_SHOWN_ADS - assembled.start.shownAdIds.size)
         // Chosen and remembered apart from the read-only snapshot, under the member's lock, so two refreshes
         // at once neither pick the same place nor overwrite each other's record.
         val ads = advertisements.selectForFeed(
             userId = userId,
             bundleCount = assembled.selected.size,
-            slots = assembled.slots,
+            slots = slots,
             lastAdId = assembled.start.lastAdId,
             shownInFeed = assembled.start.shownAdIds.toSet()
         )
@@ -145,20 +160,21 @@ class FeedService(
             if (taken.isNotEmpty()) next = next.copy(lastTime = taken.last().publishedAt, lastId = taken.last().id)
         }
 
-        val cards = cards(userId, selected.map { it.first })
-        val slots = (1..selected.size)
-            .filter { (start.bundleCount + it) % advertisementInterval == 0L }
-            .take(FeedCursor.MAX_SHOWN_ADS - start.shownAdIds.size)
-        return Assembled(viewer, size, start, next, selected, cards, slots, followingBoundary, hasNext)
+        // Only a new feed (no cursor) leads with them; the pages after it continue the list the app already holds.
+        val fresh = if (cursor != null) emptyList() else {
+            freshBundles.candidates(userId, viewer.currentBunchId, start.anchorTime)
+        }
+        val cards = cards(userId, fresh + selected.map { it.first })
+        return Assembled(viewer, size, start, next, selected, cards, followingBoundary, hasNext, fresh)
     }
 
     private fun respond(assembled: Assembled, ads: AdvertisementBatchResponse): FeedResponse {
-        val (viewer, size, start, base, selected, cards, _, followingBoundary, hasNext) = assembled
+        val (viewer, size, start, base, selected, cards, followingBoundary, hasNext, _, freshIds) = assembled
         val adByPosition = ads.placements.associateBy { it.afterBundle }
         val items = mutableListOf<FeedItem>()
         selected.forEachIndexed { index, (bundle, segment) ->
             if (followingBoundary == index) items += FeedFollowingCaughtUpItem()
-            items += FeedBundleItem(segment, cards.getValue(bundle.id))
+            items += FeedBundleItem(segment, cards.getValue(bundle.id), justUploaded = bundle.id in freshIds)
             adByPosition[index + 1]?.let { items += FeedAdvertisementItem(it.advertisement) }
         }
         if (followingBoundary == selected.size) items += FeedFollowingCaughtUpItem()
