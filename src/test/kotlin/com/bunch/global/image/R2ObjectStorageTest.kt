@@ -4,7 +4,6 @@ import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import org.springframework.mock.web.MockMultipartFile
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.net.URI
@@ -155,7 +154,7 @@ class R2ObjectStorageTest {
         R2TestServer().use { stub ->
             val storage = PhotoImageStorage(stub.storage)
             val bytes = jpeg()
-            val stored = storage.upload(storage.inspect(MockMultipartFile("image", "image.jpg", "image/jpeg", bytes)))
+            val stored = storage.upload(storage.inspectBytes(bytes))
             assertTrue(stored.objectKey.matches(Regex("photos/[a-f0-9-]+/original.webp")))
             val puts = stub.requests.filter { it.method == "PUT" }
             assertEquals(2, puts.size)
@@ -179,7 +178,7 @@ class R2ObjectStorageTest {
             val storage = PhotoImageStorage(stub.storage)
             val bytes = jpeg()
             val error = assertThrows(BusinessException::class.java) {
-                storage.upload(storage.inspect(MockMultipartFile("image", "image.jpg", "image/jpeg", bytes)))
+                storage.upload(storage.inspectBytes(bytes))
             }
             assertEquals(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED, error.errorCode)
             assertEquals(2, stub.requests.count { it.method == "DELETE" })
@@ -194,7 +193,7 @@ class R2ObjectStorageTest {
             val storage = PhotoImageStorage(stub.storage)
             val bytes = jpeg()
             assertThrows(BusinessException::class.java) {
-                storage.upload(storage.inspect(MockMultipartFile("image", "image.jpg", "image/jpeg", bytes)))
+                storage.upload(storage.inspectBytes(bytes))
             }
             assertEquals(1, stub.requests.count { it.method == "PUT" })
             assertEquals(2, stub.requests.count { it.method == "DELETE" })

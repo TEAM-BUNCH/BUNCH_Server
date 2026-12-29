@@ -29,7 +29,6 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.web.multipart.MultipartFile
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -77,9 +76,6 @@ class PhotoService(
             found = photos.findAllLockedByIdInOrderByIdAsc(requestedIds)
         )
     }
-
-    fun upload(command: PhotoUploadCommand, photo: MultipartFile): PhotoUploadResult =
-        photoUpload.upload(command, photo)
 
     fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult =
         photoUpload.upload(command, image)

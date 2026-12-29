@@ -14,7 +14,7 @@
 
 | 항목 | 규칙 |
 | --- | --- |
-| 단위 | 요청 1건에 사진 1장. 일부가 실패해도 성공한 사진은 저장된다(3.2.2 로직 4) |
+| 단위 | R2 PUT 1건에 사진 1장. 일부가 실패해도 성공한 사진은 저장된다(3.2.2 로직 4) |
 | 대상 번치 | 요청 경로의 번치로 고정한다(3.2.1). 업로드 중 번치를 전환해도 원래 번치에 저장한다 |
 | 업로더 | 가입 완료한 ACTIVE 번치 멤버만 가능하다. 소속은 저장 트랜잭션에서 다시 확인한다 |
 | 업로드 묶음 | 요청마다 `uploadBatchId`(UUID)를 받아 `photo_uploaders`에 저장한다. 재시도해도 원래 값을 유지한다(3.2.2 로직 3 ⑤, 4.2.7) |
@@ -32,18 +32,15 @@
    없는 값이라 [같은 사진 합치기](#같은-사진-합치기)의 규칙으로만 쓴다.
 3. **저장 전 확인(트랜잭션)**: 번치를 잠그고 소속을 확인한다. 같은 번치에 같은 사진이 있으면
    외부 업로드 없이 합치기를 처리하고 끝낸다. 없으면 새 사진이 들어갈 자리가 있는지 확인한다.
-4. **외부 업로드**:
-   - **기존 multipart 경로**: DB 트랜잭션 밖의 `PhotoImageStorage.upload`에서 EXIF 방향 반영·메타데이터 제거된
-     `original.webp`/`thumbnail.webp`를 생성해 R2에 PUT한다. 실패하면 `PHOTO_007`(503)이며 DB에는 아무것도 남지 않는다.
-   - **Presigned URL 경로 (`presign`/`presign/batch` → `R2 PUT` → `complete`/`complete/batch`)**: `presign`에서
-     권한·한도를 사전 검사하고 `fileHash`가 일치하는 기존 사진이 있으면 R2 업로드 없이 즉시
-     `READY`(`MERGED`/`ALREADY_UPLOADED`)로 단축한다. 신규 업로드만 `staging/photos/<UUID>.jpg`에
-     Presigned PUT URL을 발급하며(단건 `presign` 10분, 일괄 `presign/batch` 6시간 만료), `complete`에서
-     R2 `HEAD` 검증 후 `photo_upload_sessions`를 `PROCESSING`으로 전이하며 `AsyncJob`으로 위 검사·중복
-     판별·품질/지문 분석·WebP 변환·최종 저장을 비동기 수행한 뒤 `staging` 객체를 삭제한다. 앱이 `complete`를
-     호출하지 않아도 `PhotoUploadSessionSweeper`가 R2에 올라온 파일을 확인해 `PROCESSING`으로 자동 전이하며,
-     만료 + 10분 유예가 지나도록 유효한 파일이 없으면 `FAILED`(`COMMON_001`)로 정리하고 잘못된 잔여 `staging`
-     객체를 삭제한다.
+4. **외부 업로드** (`presign`/`presign/batch` → `R2 PUT` → `complete`/`complete/batch`): `presign`에서
+   권한·한도를 사전 검사하고 `fileHash`가 일치하는 기존 사진이 있으면 R2 업로드 없이 즉시
+   `READY`(`MERGED`/`ALREADY_UPLOADED`)로 단축한다. 신규 업로드만 `staging/photos/<UUID>.jpg`에
+   Presigned PUT URL을 발급하며(단건 `presign` 10분, 일괄 `presign/batch` 6시간 만료), `complete`에서
+   R2 `HEAD` 검증 후 `photo_upload_sessions`를 `PROCESSING`으로 전이하며 `AsyncJob`으로 위 검사·중복
+   판별·품질/지문 분석·WebP 변환·최종 저장을 비동기 수행한 뒤 `staging` 객체를 삭제한다. 앱이 `complete`를
+   호출하지 않아도 `PhotoUploadSessionSweeper`가 R2에 올라온 파일을 확인해 `PROCESSING`으로 자동 전이하며,
+   만료 + 10분 유예가 지나도록 유효한 파일이 없으면 `FAILED`(`COMMON_001`)로 정리하고 잘못된 잔여 `staging`
+   객체를 삭제한다.
 5. **저장(트랜잭션)**: 3번과 같은 순서로 잠그고 모든 조건을 다시 확인한 뒤 `ImageAsset`, `Photo`(`READY`),
    `PhotoUploader`를 저장한다. 업로드하는 동안 다른 요청이 같은 사진을 먼저 저장했으면 합치기로 처리한다.
 6. 올린 R2 객체가 쓰이지 않으면(합치기·실패) 원본과 썸네일을 삭제한다. 커밋 결과가 불확실한 실패에서는
@@ -61,7 +58,7 @@
 | 묶음당 | 50장 | 같은 회원의 같은 `uploadBatchId` 업로드 행 수 |
 | 1인·번치별 하루 | 100장 | 이 번치에서 회원의 `photo_uploaders.uploaded_at`이 오늘 `Asia/Seoul` 자정 이후인 행 수 |
 | 번치당 | 1,000장 | 번치의 `photos` 행 수. **새 사진을 저장할 때만** 확인한다 |
-| 1장 | 30MiB | #33 `PhotoImageStorage.inspect` |
+| 1장 | 30MiB | #33 `PhotoImageStorage.inspectBytes` |
 
 - 한도는 사진 단위로 적용한다. 넘는 사진만 거부하고 나머지는 저장한다. 예: 990장인데 20장 → 10장 저장(3.2.2 예외).
 - 한도를 넘으면 `PHOTO_001`(번치), `PHOTO_002`(하루), `PHOTO_003`(묶음) 409로 거부한다. 재시도해도 성공할 수 없다.
@@ -128,9 +125,10 @@ JPEG의 SHA-256은 달랐다). 그래서 앱이 줄이기 **전의 원본 파일
 
 | 구분 | 상태 | 코드 |
 | --- | --- | --- |
-| 재시도 불가 | 400 | `COMMON_001` 형식·용량·해상도·위치 메타데이터·날짜 조합·오프셋·원본 유형 형식 |
+| 재시도 불가 | 400 | `COMMON_001` 형식·용량·날짜 조합·오프셋·원본 유형 형식 |
 | 재시도 불가 | 409 | `PHOTO_001`~`PHOTO_003` 한도 |
 | 재시도 불가 | 403·404 | `AUTH_002` 번치 멤버가 아님, `RESOURCE_001` 번치 없음, `AUTH_015` 가입 미완료 |
+| 재시도 불가 | 비동기 실패 | `COMMON_001` 해상도 초과·위치 메타데이터 |
 | 재시도 가능 | 503 | `PHOTO_007` 이미지 저장소 장애 |
 
 ## 변경 신호
@@ -159,7 +157,6 @@ JPEG의 SHA-256은 달랐다). 그래서 앱이 줄이기 **전의 원본 파일
 | --- | --- | --- |
 | 서버로 보낼 형식 | JPEG. 서버는 JPEG만 받고 리사이즈하지 않는다(리사이즈는 앱이 한다: 앱 확인) | 앱 |
 | 같은 사진 판단 키 | 앱이 보낸 원본 파일 SHA-256(`originalFileHash`)으로 먼저 판단하고, 없으면 업로드된 파일의 SHA-256으로 판단한다(3.2.2 로직 5, 앱 합의). 원본 해시가 맞아도 이미지 지문이 다르면 합치지 않는 기준 8비트는 임시값이다 | 앱(같은 원본의 기기별 줄인 JPEG 샘플로 확정), 사진함 담당 |
-| multipart 한도 배포 영향 | 서블릿 multipart 파일 30MB·요청 31MB 정책을 유지한다. `ImageUploadLimiter` 전역 2 permit이 사진·프로필 경로를 함께 제한해 애플리케이션 보유 업로드 바이트를 최대 60MiB로 묶으며, permit 전 추가 전체 바이트 읽기는 하지 않는다(가입 fingerprint의 기존 5MiB 읽기만 예외) | 프로필·번치 이미지 담당, 배포 담당 |
 
 ## 테스트 기준
 

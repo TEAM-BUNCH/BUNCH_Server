@@ -5,8 +5,6 @@ import com.bunch.global.exception.ErrorCode
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
-import org.springframework.web.multipart.MultipartFile
-import java.io.IOException
 import java.time.Duration
 import java.util.Base64
 import java.util.HexFormat
@@ -18,24 +16,6 @@ class PhotoImageStorage(
     @Value("\${photo-image.max-dimension:4096}")
     private val maxDimension: Int = 4096
 ) {
-    /**
-     * Checks a client upload without decoding it. The bytes are returned untouched so the caller can hash
-     * them once and decide whether to [upload] at all.
-     */
-    fun inspect(file: MultipartFile): PhotoImage {
-        if (!file.contentType.equals(MediaType.IMAGE_JPEG_VALUE, ignoreCase = true)) {
-            reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
-        }
-        if (file.size > MAX_BYTES) reject(PhotoImageRejection.TOO_LARGE)
-        val bytes = try {
-            file.inputStream.use { it.readNBytes(MAX_BYTES + 1) }
-        } catch (_: IOException) {
-            reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
-        }
-        return inspectBytes(bytes, file.contentType)
-    }
-
-    /** Inspects raw JPEG bytes without decoding pixels. Shared by multipart uploads and async staging workers. */
     fun inspectBytes(bytes: ByteArray, contentType: String? = MediaType.IMAGE_JPEG_VALUE): PhotoImage {
         if (!contentType.equals(MediaType.IMAGE_JPEG_VALUE, ignoreCase = true)) {
             reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
