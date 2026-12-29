@@ -230,7 +230,7 @@ FK와 API `imageUrl`이 모두 `null`이다. 세부 순서와 복구는 [R2 이�
 
 ### 입력 검증과 메모리 경계
 
-`PhotoImageStorage.inspect(file)`는 픽셀을 디코딩하지 않고 JPEG 형식·구조·크기·헤더 해상도·
+`PhotoImageStorage.inspectBytes(bytes, contentType)`는 픽셀을 디코딩하지 않고 JPEG 형식·구조·크기·헤더 해상도·
 위치 메타데이터를 검사해 `PhotoImage`를 반환한다. 보관본 바이트는 재인코딩하지 않고 그대로
 유지하므로 파일 해시도 유지된다. 사진 입력은 30MiB 이하이고, 헤더가 선언한 긴 변은 4096px
 이하여야 하며, EXIF/XMP 위치 정보가 남아 있으면 거부한다. 프로필 입력은 기존 정제 규칙을
@@ -240,8 +240,8 @@ FK와 API `imageUrl`이 모두 `null`이다. 세부 순서와 복구는 [R2 이�
 않는다. 원본 바이트 보존은 이 메타데이터까지 제거한다는 보장이 아니며, 검사 확장은 별도 정책
 확정과 회귀 검증이 필요하다.
 
-`ImageUploadLimiter`는 프로세스 전체에서 두 개의 업로드만 허용한다. `PhotoController`의
-`inspect`부터 업로드 완료까지와 `ProfileImageStorage`의 정제부터 R2 PUT까지 같은 경계를
+`ImageUploadLimiter`는 프로세스 전체에서 두 개의 업로드만 허용한다. `PhotoUploadAsyncJobHandler`의
+staging 객체 읽기부터 업로드 완료까지와 `ProfileImageStorage`의 정제부터 R2 PUT까지 같은 경계를
 공유하므로 애플리케이션이 보유하는 업로드 바이트의 최대치는 60MiB다. 이는 multipart 요청
 파싱 한도나 디스크 임시파일 임계값을 새로 정하는 설정이 아니다. multipart 파싱은 서블릿의
 기존 정책과 기본 디스크 임계값을 따르며, permit을 얻기 전에 추가로 전체 바이트를 메모리에

@@ -8,26 +8,26 @@
 
 ## 경로와 인증
 
-```text
-POST /api/v1/bunches/{bunchId}/photos
-```
+서버는 단건·일괄 presign → R2 PUT → complete → 상태 조회로 사진을 받는다.
+구버전 iOS와 웹의 multipart 요청은 Client BFF가 이 절차로 변환한다.
+백엔드 사진함에 직접 파일을 전송하는 호출자는 이 절차로 전환해야 한다.
 
 - 업로드 대상은 경로의 번치로 고정한다(기능명세서 3.2.1). 업로드 도중 현재 번치를 바꿔도 요청한 번치에 저장한다.
 - 앨범에서 고른 사진(3.2.2)과 카메라로 찍은 사진(3.2.3)은 같은 API를 쓴다.
 - 요청은 `Authorization: Bearer <access-jwt>`가 필요하다. 가입을 완료한 번치 멤버만 올릴 수 있다.
 - 응답은 공통 envelope(`success`, `data`, `error`)를 쓰며 정상 응답은 `200 OK`다. [번들 계약](bundle-api.md)의 공통 규칙과 같다.
 
-## 요청
+## Presign 공통 메타데이터
 
-`Content-Type: multipart/form-data`. **요청 1건에 사진 1장**이다(3.2.2 로직 4).
+단건 요청은 JSON 본문에, 일괄 요청은 각 사진 항목에 메타데이터를 담는다.
+일괄 요청의 `uploadBatchId`는 최상위에 한 번만 보낸다.
 
 | 필드 | 형식 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| `photo` | 파일 | O | 앱이 긴 변 2560px로 줄이고(앱 확인) 위치 정보를 지운 JPEG(형식은 확정 대기). `Content-Type`은 `image/jpeg` |
 | `uploadBatchId` | UUID | O | 사진 선택창에서 한 번 고른 사진들에 같은 값. 「다시 시도」로 다시 올려도 원래 값을 유지한다(3.2.2 로직 3 ⑤) |
 | `capturedDate` | `yyyy-MM-dd` | 선택 | 앱이 사진 파일 정보에서 뽑은 촬영 현지 날짜. 카메라 촬영은 촬영 시각의 날짜(3.2.3) |
 | `capturedTime` | `HH:mm:ss` | 선택 | 촬영 현지 시각. **`capturedDate` 없이 보낼 수 없다** |
-| `originalFileHash` | 소문자 hex 64자 | 선택 | 앱이 사진을 고른 시점에 **줄이기 전 원본 파일**의 SHA-256으로 계산한 값. 평면 폼 필드이며 JSON 파트가 아니다. 「다시 시도」로 다시 올려도 같은 값을 보낸다. 값이 있으면 대문자·다른 길이·빈 문자열은 거부한다. 필드를 빼면 기존처럼 줄인 파일의 SHA-256으로 판단한다 |
+| `originalFileHash` | 소문자 hex 64자 | 선택 | 앱이 사진을 고른 시점에 **줄이기 전 원본 파일**의 SHA-256으로 계산한 값. 「다시 시도」로 다시 올려도 같은 값을 보낸다. 값이 있으면 대문자·다른 길이·빈 문자열은 거부한다. 필드를 빼면 기존처럼 줄인 파일의 SHA-256으로 판단한다 |
 | `capturedUtcOffset` | `±HH:mm` | 선택 | 촬영한 곳의 UTC 오프셋(예: `+09:00`, 범위 `-12:00`~`+14:00`). 앱이 EXIF `OffsetTimeOriginal`에서 읽고, 앱 안에서 직접 찍은 사진은 기기의 현재 오프셋을 보낸다. 없으면 추천에서 `Asia/Seoul`로 본다 |
 | `sourceType` | `CAMERA` / `SCREENSHOT` / `SAVED_IMAGE` / `UNKNOWN` | 선택 | 원본 유형. 앱이 판단한다. `CAMERA`는 EXIF에 `Make`/`Model` 또는 `DateTimeOriginal`이 있거나 앱 안에서 직접 찍은 사진, `SAVED_IMAGE`는 카메라 정보가 없는 저장 이미지, `SCREENSHOT`은 스크린샷으로 판별될 때만, `UNKNOWN`은 앱이 판단하지 못한 경우 |
 | `capturedMillis` | 3자리 숫자 `000`~`999` | 선택 | 촬영 시각의 밀리초. `capturedTime`(`HH:mm:ss`)은 초 단위 그대로 두고 밀리초만 따로 보낸다. **`capturedTime` 없이 보낼 수 없다.** 기기가 기록하지 않은 사진은 **필드를 생략**한다(`0`을 채우지 않는다. `0`은 실제로 0밀리초로 기록된 값이다) |
@@ -41,70 +41,10 @@ POST /api/v1/bunches/{bunchId}/photos
 - 카메라 촬영(3.2.3)과 번들의 갤러리 가져오기(4.3.7)도 같은 업로드 규칙을 따른다. 앱이 `originalFileHash`를 보내지
   않으면 기존 방식으로 판단한다.
 - 위치 정보(EXIF·XMP의 GPS 등)는 앱이 보내기 전에 지운다. 남아 있으면 서버가 거부한다.
-- 서버는 보관본을 리사이즈·재인코딩하지 않는다. 다만 `PhotoImageStorage.upload`가 DB 트랜잭션 밖에서
-  ImageIO로 EXIF 방향을 반영하고 원본 비율·전체 영역을 유지하는 fit 썸네일을 한 번 동기 생성해
-  원본과 함께 R2에 PUT한다. 썸네일은 긴 변 최대 1080px·작은 사진 확대 없음·JPEG 품질 85이며,
-  전체 JPEG를 bounded source subsampling으로 읽은 뒤 비율을 유지해 줄인다. 예를 들어 1920x2560은
-  810x1080이 된다. 원본 바이트와 원본 `width`·`height`는 변하지 않으며 중앙 crop하지 않는다.
-  썸네일 큐는 사용하지 않는다.
+- 비동기 작업은 검증을 통과한 JPEG를 보관본과 썸네일 WebP로 변환해 R2에 저장한다.
 - 긴 변 4096px 초과와 30MiB 초과 파일은 거부한다. 서버는 JPEG만 받는다(앱 입력 형식은 JPEG로 고정).
 
-```http
-POST /api/v1/bunches/42/photos
-Authorization: Bearer <access-jwt>
-Content-Type: multipart/form-data; boundary=...
-
---...
-Content-Disposition: form-data; name="photo"; filename="a.jpg"
-Content-Type: image/jpeg
-...
---...
-Content-Disposition: form-data; name="uploadBatchId"
-
-0b5f2c1e-6e2d-4a6c-9a7e-6a1d3f0c9b11
---...
-Content-Disposition: form-data; name="capturedDate"
-
-2026-10-03
---...
-Content-Disposition: form-data; name="capturedTime"
-
-14:05:09
---...
-Content-Disposition: form-data; name="originalFileHash"
-
-f64fdb17c09c54a0775548d2199f43d474bf9b38e9deb42805efabf343e1f743
---...
-Content-Disposition: form-data; name="capturedUtcOffset"
-
-+09:00
---...
-Content-Disposition: form-data; name="sourceType"
-
-CAMERA
---...
-Content-Disposition: form-data; name="capturedMillis"
-
-123
---...
-Content-Disposition: form-data; name="deviceModel"
-
-iPhone15,2
---...--
-```
-
-## 응답
-
-```json
-{
-  "success": true,
-  "data": {
-    "photoId": 1201,
-    "result": "STORED"
-  },
-  "error": null
-}
-```
+## 저장 결과 (`READY`)
 
 | `result` | 의미 | 사진함 변화 |
 | --- | --- | --- |
@@ -121,11 +61,12 @@ iPhone15,2
 
 ## 오류
 
-앱은 상태 코드로 「다시 시도」 대상을 가린다(3.2.2 상세동작 5).
+단건 요청은 HTTP 상태 코드로, 일괄 요청의 개별 실패와 비동기 처리 실패는 `errorCode`로 재시도 여부를 판단한다.
+해상도 초과나 위치 정보가 남은 JPEG는 비동기 검사에서 `FAILED`(`COMMON_001`)로 처리한다.
 
 | 상태 | 코드 | 원인 | 다시 시도 |
 | --- | --- | --- | --- |
-| 400 | `COMMON_001` | 형식·용량·해상도 초과, 위치 정보 남음, `photo` 누락, UUID·날짜·시각 형식 오류, 날짜 없이 시각만 보냄, `originalFileHash` 형식 오류, `capturedUtcOffset`이 `±HH:mm`(`-12:00`~`+14:00`)이 아님, `capturedMillis`가 3자리 숫자(`000`~`999`)가 아니거나 `capturedTime` 없이 보냄, `sourceType`이 네 값(대문자 정확히)이 아님 | 불가 |
+| 400 | `COMMON_001` | Content-Type·용량 오류, UUID·날짜·시각 형식 오류, 날짜 없이 시각만 보냄, `originalFileHash` 형식 오류, `capturedUtcOffset`이 `±HH:mm`(`-12:00`~`+14:00`)이 아님, `capturedMillis`가 3자리 숫자(`000`~`999`)가 아니거나 `capturedTime` 없이 보냄, `sourceType`이 네 값(대문자 정확히)이 아님 | 불가 |
 | 401 | `AUTH_001` | 토큰 없음·만료·세션 없음 | 로그인 후 |
 | 403 | `AUTH_002` | 번치 멤버가 아님(나간 멤버 포함) | 불가 |
 | 403 | `AUTH_015` | 가입이 끝나지 않음 | 불가 |
@@ -141,18 +82,11 @@ iPhone15,2
 
 ## 서버 한도
 
-- 요청 크기: 기존 서블릿 `multipart` 정책은 파일 30MB, 요청 31MB이며, 한도를 넘으면 이미지 검사에
-  닿기 전에 `400 COMMON_001`로 거부된다. multipart 파싱의 디스크 임시파일 임계값은 기본 서블릿 정책을
-  따르고 이 계약에서 별도 메모리 설정을 추가하지 않는다. 가입 프로필 사진과 번치 이미지는 코드의
-  5MiB 검사를 그대로 유지한다.
-- `ImageUploadLimiter`는 사진 `inspect`·upload와 프로필 정제·PUT를 합쳐 프로세스 전체 2개 permit으로
+- `ImageUploadLimiter`는 사진 staging 읽기·검사·저장과 프로필·스팟 정제·PUT를 합쳐 프로세스 전체 2개 permit으로
   제한한다. 따라서 애플리케이션이 보유하는 업로드 바이트는 최대 60MiB이며, 동시 요청 수를 별도 설정값으로
   약속하지 않는다. 가입 fingerprint의 기존 5MiB 읽기는 이 경계 전에 발생할 수 있다.
 
-## Presigned URL 직접 업로드 (신규 권장 경로)
-
-구버전 앱 호환을 위해 위 `POST /api/v1/bunches/{bunchId}/photos` (`multipart/form-data`)는 유지하고,
-신버전 앱은 아래 3단계 비동기 업로드 경로를 사용한다.
+## Presigned URL 직접 업로드
 
 ### 1. Presigned PUT 발급 (`POST /api/v1/bunches/{bunchId}/photos/presign`)
 
@@ -160,11 +94,11 @@ iPhone15,2
 
 | 필드 | 형식 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| `uploadBatchId` | UUID | O | 기존 multipart와 동일 |
+| `uploadBatchId` | UUID | O | 공통 메타데이터 참고 |
 | `contentType` | String | O | `image/jpeg`만 허용 |
 | `contentLength` | Long | O | 줄인 JPEG의 정확한 바이트 크기 (`1` ~ `31,457,280`) |
 | `fileHash` | 소문자 hex 64자 | 선택 | 줄인 JPEG의 SHA-256. 보내면 선중복 판별 및 R2 `x-amz-checksum-sha256` 무결성 검증에 사용한다 |
-| `capturedDate`, `capturedTime`, `originalFileHash`, `capturedUtcOffset`, `sourceType`, `capturedMillis`, `deviceModel` | 기존과 동일 | 선택 | 기존 multipart 폼 필드와 동일한 형식·검증 규칙 적용 |
+| `capturedDate`, `capturedTime`, `originalFileHash`, `capturedUtcOffset`, `sourceType`, `capturedMillis`, `deviceModel` | 위 표 참고 | 선택 | 공통 메타데이터 규칙 적용 |
 
 - **신규 업로드 응답** (`status = PRESIGNED`):
 

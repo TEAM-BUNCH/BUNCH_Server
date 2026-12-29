@@ -1,10 +1,8 @@
 package com.bunch.global.image
 
-import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import org.springframework.mock.web.MockMultipartFile
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.ISO_8859_1
@@ -17,7 +15,7 @@ class PhotoImageStorageTest {
     fun `accepts a JPEG and keeps the uploaded bytes untouched`() {
         val source = jpeg(1200, 800)
 
-        val image = storage.inspect(file(source))
+        val image = storage.inspectBytes(source)
 
         assertArrayEquals(source, image.bytes)
         assertEquals(1200, image.width)
@@ -35,7 +33,7 @@ class PhotoImageStorageTest {
             )
             val bytes = withSegment(jpeg(120, 80), 0xe1, segmentLength(exif.size + 2) + exif)
 
-            val image = storage.inspect(file(bytes))
+            val image = storage.inspectBytes(bytes)
 
             assertEquals(if (orientation >= 5) 80 else 120, image.width, "orientation=$orientation")
             assertEquals(if (orientation >= 5) 120 else 80, image.height, "orientation=$orientation")
@@ -45,40 +43,35 @@ class PhotoImageStorageTest {
 
     @Test
     fun `does not require a square image and allows the long side limit exactly`() {
-        assertDoesNotThrow { storage.inspect(file(jpeg(4096, 1))) }
-        assertDoesNotThrow { storage.inspect(file(jpeg(1, 4096))) }
-        assertDoesNotThrow { storage.inspect(file(jpeg(2560, 1707))) }
+        assertDoesNotThrow { storage.inspectBytes(jpeg(4096, 1)) }
+        assertDoesNotThrow { storage.inspectBytes(jpeg(1, 4096)) }
+        assertDoesNotThrow { storage.inspectBytes(jpeg(2560, 1707)) }
     }
 
     @Test
     fun `rejects a long side over the limit from the header alone`() {
-        assertRejected(PhotoImageRejection.RESOLUTION_EXCEEDED, file(jpeg(4097, 1)))
-        assertRejected(PhotoImageRejection.RESOLUTION_EXCEEDED, file(jpeg(1, 4097)))
+        assertRejected(PhotoImageRejection.RESOLUTION_EXCEEDED, jpeg(4097, 1))
+        assertRejected(PhotoImageRejection.RESOLUTION_EXCEEDED, jpeg(1, 4097))
         val hugeHeader = jpeg(8, 8).copyOf()
         val sof = (0 until hugeHeader.size - 1).first {
             hugeHeader[it] == 0xff.toByte() && hugeHeader[it + 1] == 0xc0.toByte()
         }
         (5..8).forEach { hugeHeader[sof + it] = 0xff.toByte() }
-        assertRejected(PhotoImageRejection.RESOLUTION_EXCEEDED, file(hugeHeader))
+        assertRejected(PhotoImageRejection.RESOLUTION_EXCEEDED, hugeHeader)
     }
 
     @Test
     fun `the resolution limit is configurable`() {
         val small = PhotoImageStorage(maxDimension = 2560)
 
-        assertDoesNotThrow { small.inspect(file(jpeg(2560, 10))) }
-        assertThrows(PhotoImageRejectedException::class.java) { small.inspect(file(jpeg(2561, 10))) }
+        assertDoesNotThrow { small.inspectBytes(jpeg(2560, 10)) }
+        assertThrows(PhotoImageRejectedException::class.java) { small.inspectBytes(jpeg(2561, 10)) }
     }
 
     @Test
-    fun `rejects files over thirty MiB even when the declared size lies`() {
+    fun `rejects files over thirty MiB`() {
         val padded = jpeg().copyOf(THIRTY_MIB + 1)
-        val lying = object : MockMultipartFile("photo", "image.jpg", "image/jpeg", padded) {
-            override fun getSize() = 1L
-        }
-
-        assertRejected(PhotoImageRejection.TOO_LARGE, file(padded))
-        assertRejected(PhotoImageRejection.TOO_LARGE, lying)
+        assertRejected(PhotoImageRejection.TOO_LARGE, padded)
     }
 
     @Test
@@ -86,7 +79,7 @@ class PhotoImageStorageTest {
         val exact = paddedTo(jpeg(), THIRTY_MIB)
         assertEquals(THIRTY_MIB, exact.size)
 
-        assertEquals(64, storage.inspect(file(exact)).width)
+        assertEquals(64, storage.inspectBytes(exact).width)
     }
 
     @Test
@@ -96,57 +89,35 @@ class PhotoImageStorageTest {
         }.toByteArray()
         val valid = jpeg()
 
-        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, file(png))
-        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, file(valid, "image/png"))
-        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, file(valid, null))
-        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, file(byteArrayOf()))
-        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, file(valid.copyOf(valid.size / 2)))
-        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, file(valid + byteArrayOf(1, 2, 3)))
+        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, png)
+        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, valid, "image/png")
+        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, valid, null)
+        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, byteArrayOf())
+        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, valid.copyOf(valid.size / 2))
+        assertRejected(PhotoImageRejection.UNSUPPORTED_FORMAT, valid + byteArrayOf(1, 2, 3))
     }
 
     @Test
     fun `rejects images that still carry location metadata`() {
         val valid = jpeg()
 
-        assertRejected(PhotoImageRejection.LOCATION_METADATA, file(withSegment(valid, 0xe1, gpsExif())))
-        assertRejected(PhotoImageRejection.LOCATION_METADATA, file(withSegment(valid, 0xe1, xmpWithGps())))
+        assertRejected(PhotoImageRejection.LOCATION_METADATA, withSegment(valid, 0xe1, gpsExif()))
+        assertRejected(PhotoImageRejection.LOCATION_METADATA, withSegment(valid, 0xe1, xmpWithGps()))
     }
 
     @Test
     fun `rejects location metadata placed after the scan data`() {
         val valid = jpeg()
 
-        assertRejected(PhotoImageRejection.LOCATION_METADATA, file(withSegmentAfterScan(valid, 0xe1, gpsExif())))
-        assertRejected(PhotoImageRejection.LOCATION_METADATA, file(withSegmentAfterScan(valid, 0xe1, xmpWithGps())))
+        assertRejected(PhotoImageRejection.LOCATION_METADATA, withSegmentAfterScan(valid, 0xe1, gpsExif()))
+        assertRejected(PhotoImageRejection.LOCATION_METADATA, withSegmentAfterScan(valid, 0xe1, xmpWithGps()))
     }
 
-    @Test
-    fun `inspects raw bytes with the same rules as multipart files`() {
-        val source = jpeg(120, 80)
-        val image = storage.inspectBytes(source)
-        assertArrayEquals(source, image.bytes)
-        assertEquals(120, image.width)
-        assertEquals(80, image.height)
-
-        val gpsError = assertThrows(PhotoImageRejectedException::class.java) {
-            storage.inspectBytes(withSegment(source, 0xe1, gpsExif()))
-        }
-        assertEquals(PhotoImageRejection.LOCATION_METADATA, gpsError.reason)
-
-        val sizeError = assertThrows(PhotoImageRejectedException::class.java) {
-            storage.inspectBytes(jpeg(4097, 1))
-        }
-        assertEquals(PhotoImageRejection.RESOLUTION_EXCEEDED, sizeError.reason)
-    }
-
-    private fun assertRejected(reason: PhotoImageRejection, file: MockMultipartFile) {
-        val error = assertThrows(PhotoImageRejectedException::class.java) { storage.inspect(file) }
+    private fun assertRejected(reason: PhotoImageRejection, bytes: ByteArray, contentType: String? = "image/jpeg") {
+        val error = assertThrows(PhotoImageRejectedException::class.java) { storage.inspectBytes(bytes, contentType) }
         assertEquals(reason, error.reason)
         assertEquals(ErrorCode.INVALID_INPUT, error.errorCode)
     }
-
-    private fun file(bytes: ByteArray, contentType: String? = "image/jpeg") =
-        MockMultipartFile("photo", "untrusted-name.jpg", contentType, bytes)
 
     private fun jpeg(width: Int = 64, height: Int = 64): ByteArray = ByteArrayOutputStream().also {
         ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpeg", it)
