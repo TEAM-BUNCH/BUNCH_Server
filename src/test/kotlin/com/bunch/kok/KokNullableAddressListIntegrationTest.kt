@@ -268,10 +268,10 @@ class KokNullableAddressListIntegrationTest : BunchIntegrationSupport() {
                 listOf(BundleLocationInput("kakao", "bundle-region", "여의도", null, 0))
             ).locations.single()
         }!!
-        // Published source setup follows KokIntegrationTest; location and Kok writes use their services.
+        // Use the persisted timestamps to avoid a clock skew between the application and PostgreSQL.
         jdbc.update(
             """UPDATE bundles SET status = 'PUBLISHED', visibility = 'PUBLIC', title = '주소 없는 지역',
-                published_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                published_at = GREATEST(CURRENT_TIMESTAMP, updated_at) WHERE id = ?""",
             draft.id
         )
         return Fixture(actor, colleague, bunch, owner, sourceBunch, draft.id, stored.id)
