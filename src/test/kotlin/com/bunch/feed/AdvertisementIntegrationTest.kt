@@ -108,6 +108,40 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `legacy and current hides converge and rollback still reads by advertisement id`() {
+        val actor = member()
+        val bunch = create(actor).id
+        val ad = advertisement(externalId = "first")
+        val sibling = advertisement(externalId = "first")
+        fun legacyHide() {
+            jdbc.update(
+                """INSERT INTO feed_advertisement_hides (member_id, advertisement_id, bunch_id)
+                    VALUES (?, ?, ?) ON CONFLICT DO NOTHING""", actor, ad, bunch
+            )
+        }
+
+        concurrently(listOf({ legacyHide() }, { advertisements.hide(actor, ad) })).forEach { it.getOrThrow() }
+        assertThat(hiddenPlaces(actor, ad)).containsExactly("first")
+        assertThat(rows.isHidden(actor, sibling)).isTrue()
+        movePlace(ad, "second")
+        assertThat(rows.findEligible(actor, Instant.now()).map { it.id }).containsExactly(ad)
+        assertThat(jdbc.queryForList(
+            """SELECT a.id FROM feed_advertisements a WHERE a.active
+                AND (a.starts_at IS NULL OR a.starts_at <= now()) AND (a.ends_at IS NULL OR a.ends_at > now())
+                AND NOT EXISTS (SELECT 1 FROM feed_advertisement_hides h
+                    WHERE h.advertisement_id = a.id AND h.member_id = ?) ORDER BY a.id""",
+            Long::class.java, actor
+        )).containsExactly(sibling)
+        advertisements.hide(actor, ad)
+        legacyHide()
+        assertThat(hiddenPlaces(actor, ad)).containsExactly("first", "second")
+        assertThat(jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM feed_advertisement_hides WHERE member_id = ? AND advertisement_id = ?)",
+            Boolean::class.java, actor, ad
+        )).isTrue()
+    }
+
+    @Test
     fun `concurrent hides persist once and zero membership users can hide inactive ads`() {
         val visitor = member()
         val ad = advertisement(active = false)
