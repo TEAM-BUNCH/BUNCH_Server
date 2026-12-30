@@ -252,6 +252,7 @@ class AdminSpotService(
                 AdminSpotInput.reject("photoOrder")
             }
         }
+        // Legacy removePhoto is draft-only without a replacement, even when another photo could become the cover.
         if (request.mode == SpotSaveMode.REGISTER && request.removePhoto && files.isEmpty()) {
             AdminSpotInput.reject("photo")
         }
