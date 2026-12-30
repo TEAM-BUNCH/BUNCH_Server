@@ -222,6 +222,9 @@ class AdminSpotIntegrationTest : AdminIntegrationSupport() {
 
         val edited = updated(id, form(), null)
 
+        val moved = updated(id, form("photoOrder" to listOf("new", "legacy")), photo())
+        assertThat(advertisements.read(viewer, id).photoUrls)
+            .containsExactly(moved["photoUrl"].asText(), "https://example.com/photo.jpg")
         assertThat(edited["photoUrl"].asText()).isEqualTo("https://example.com/photo.jpg")
         assertThat(edited["endDate"].asText()).isEqualTo(today.plusDays(13).toString())
         assertThat(advertisements.read(viewer, id).locationGuide).isEqualTo("서울숲역 도보 7분")
@@ -236,6 +239,88 @@ class AdminSpotIntegrationTest : AdminIntegrationSupport() {
             .andExpect(status().isNotFound)
         update(999999999, form(), photo()).andExpect(status().isNotFound)
         assertThat(uploads()).isZero()
+    }
+
+    @Test
+    fun `draft order survives registration and a legacy edit preserves the gallery and description`() {
+        val description = " 첫 줄\n" + "가".repeat(95)
+        val draft = data(upload(mapOf("mode" to "DRAFT", "description" to description), photo(), photo(), photo()))
+        val id = draft.id()
+        val ids = draft["photoIds"].map { it.asText() }
+        val original = draft["photoUrls"].map { it.asText() }
+        val order = listOf(ids[2], "new", ids[0], ids[1])
+        val live = updated(id, form("photoOrder" to order), photo())
+        val urls = live["photoUrls"].map { it.asText() }
+        assertThat(urls).containsExactly(original[2], urls[1], original[0], original[1])
+        assertThat(urls[1]).isNotIn(original)
+        assertThat(live["photoUrl"].asText()).isEqualTo(urls.first())
+        assertThat(read(id)).isEqualTo(live)
+        val actor = member()
+        val detail = advertisements.read(actor, id)
+        assertThat(detail.photoUrls).isEqualTo(urls)
+        assertThat(detail.description).isEqualTo(description)
+        val card = advertisements.selectForFeed(actor, 4, listOf(4), null).placements.single().advertisement
+        assertThat(card.photoUrl).isEqualTo(urls.first())
+        val json = mapper.valueToTree<JsonNode>(card)
+        assertThat(json.has("description") || json.has("photoUrls")).isFalse()
+
+        val edited = updated(id, form(), photo())
+        assertThat(edited["photoUrl"]).isNotEqualTo(live["photoUrl"])
+        assertThat(edited["photoUrls"].drop(1)).isEqualTo(live["photoUrls"].drop(1))
+        assertThat(edited["description"].asText()).isEqualTo(description)
+        assertThat(spotAssets()).isEqualTo(4)
+        val last = updated(id, form("photoOrder" to listOf(ids[1]), "description" to ""), null)
+        assertThat(last["description"].isNull).isTrue()
+        assertThat(last["photoUrl"].asText()).isEqualTo(original[1])
+        assertThat(spotAssets()).isEqualTo(1)
+        assertThat(changes(id)).contains("추가 사진 변경")
+    }
+
+    @Test
+    fun `a draft can reorder existing files without uploading and clear all photos explicitly`() {
+        val draft = data(upload(mapOf("mode" to "DRAFT", "description" to "소개"), photo(), photo()))
+        val order = draft["photoIds"].map { it.asText() }.reversed()
+        val reversed = updated(draft.id(), mapOf("mode" to "DRAFT", "photoOrder" to order), null)
+        assertThat(reversed["photoUrls"].toList()).isEqualTo(draft["photoUrls"].toList().reversed())
+        assertThat(uploads()).isEqualTo(2)
+        assertThat(deletions()).isZero()
+        val empty = updated(draft.id(), mapOf("mode" to "DRAFT", "photoOrder" to emptyList<String>()), null)
+        assertThat(empty["photoUrls"].size()).isZero()
+        assertThat(empty["photoUrl"].isNull).isTrue()
+        assertThat(empty["description"].asText()).isEqualTo("소개")
+        assertThat(spotAssets()).isZero()
+    }
+
+    @Test
+    fun `invalid orders cannot attach other spots photos or discard the current gallery`() {
+        val spot = data(upload(form(), photo(), photo()))
+        val id = spot.id()
+        val own = spot["photoIds"][0].asText()
+        val other = created(form(), photo())["photoIds"][0].asText()
+        listOf(emptyList(), listOf(other), listOf(own, own), listOf("new"), List(5) { own }).forEach {
+            update(id, form("photoOrder" to it), null).andExpect(status().isBadRequest)
+        }
+        update(id, form("photoOrder" to listOf("new", other)), photo()).andExpect(status().isBadRequest)
+        assertThat(read(id)).isEqualTo(spot)
+        assertThat(spotAssets()).isEqualTo(3)
+        assertThat(deletions()).isEqualTo(1)
+    }
+
+    @Test
+    fun `invalid input and partial upload failure leave no files or spot`() {
+        create(form("description" to "가".repeat(101)), photo()).andExpect(status().isBadRequest)
+        upload(form(), *Array(5) { photo() }).andExpect(status().isBadRequest)
+        assertThat(uploads()).isZero()
+        upload(form(), photo(), file(byteArrayOf(1))).andExpect(status().isBadRequest)
+        assertThat(deletions()).isEqualTo(1)
+        assertThat(spotAssets()).isZero()
+        assertThat(count("feed_advertisements")).isZero()
+    }
+
+    private fun upload(form: Map<String, Any?>, vararg files: MockMultipartFile): ResultActions {
+        val request = multipart("/api/v1/admin/spots").file(part(form))
+        files.forEach { request.file(it) }
+        return mvc.perform(request.cookie(adminCookie()))
     }
 
     private fun form(vararg changes: Pair<String, Any?>): Map<String, Any?> = mapOf(

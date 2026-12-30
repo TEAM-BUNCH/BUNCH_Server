@@ -4,6 +4,9 @@ import com.bunch.social.application.FeedAccessService
 import com.bunch.bunch.application.BunchSuspensionGuard
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.feed.domain.Advertisement
+import com.bunch.feed.domain.SpotRepository
+import com.bunch.feed.api.dto.AdvertisementDetailResponse
+import org.springframework.transaction.annotation.Isolation
 import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.feed.domain.AdvertisementRepository
 import com.bunch.feed.domain.PlaceKey
@@ -27,6 +30,7 @@ import java.time.Clock
 @Service
 class AdvertisementService(
     private val advertisements: AdvertisementRepository,
+    private val spots: SpotRepository,
     private val access: FeedAccessService,
     private val members: MemberRepository,
     private val bunches: BunchRepository,
@@ -99,14 +103,16 @@ class AdvertisementService(
 
     private fun placeOf(row: ViewedPlaceRow) = PlaceKey(row.provider, row.externalId)
 
-    @Transactional(readOnly = true)
-    fun read(userId: Long, advertisementId: Long): AdvertisementResponse {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun read(userId: Long, advertisementId: Long): AdvertisementDetailResponse {
         positive(advertisementId)
         val viewer = access.viewer(userId)
         val advertisement = advertisements.findById(advertisementId)
             .orElseThrow { BusinessException(ErrorCode.RESOURCE_NOT_FOUND) }
         requireVisible(userId, advertisement)
-        return responses(listOf(advertisement), viewer.currentBunchId).getValue(advertisementId)
+        val card = responses(listOf(advertisement), viewer.currentBunchId).getValue(advertisementId)
+        val extra = spots.extraPhotos(advertisementId).map { it.objectKey?.let(imageUrls::full) ?: requireNotNull(it.url) }
+        return AdvertisementDetailResponse(card, listOf(card.photoUrl) + extra, advertisement.description)
     }
 
     /** The card of an advertisement was shown to the member (admin specification 9.4.13). Each call counts. */

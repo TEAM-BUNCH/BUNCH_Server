@@ -13,7 +13,8 @@ data class SpotContent(
     val externalLink: String?,
     val place: PlaceDetails?,
     val startDate: LocalDate?,
-    val endDate: LocalDate?
+    val endDate: LocalDate?,
+    val description: String? = null
 )
 
 /** The photo of a spot: a file that was uploaded, or the address an older advertisement was made with. */

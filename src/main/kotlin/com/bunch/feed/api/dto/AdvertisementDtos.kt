@@ -20,6 +20,26 @@ data class AdvertisementResponse(
     val likedByCurrentBunch: Boolean
 )
 
+class AdvertisementDetailResponse(
+    card: AdvertisementResponse,
+    val photoUrls: List<String>,
+    val description: String?
+) {
+    val id = card.id
+    val name = card.name
+    val introduction = card.introduction
+    val locationGuide = card.locationGuide
+    val photoUrl = card.photoUrl
+    val tags = card.tags
+    val externalLink = card.externalLink
+    val place = card.place
+    val pinned = card.pinned
+    val pinId = card.pinId
+    val canPin = card.canPin
+    val likeCount = card.likeCount
+    val likedByCurrentBunch = card.likedByCurrentBunch
+}
+
 data class AdvertisementLikeResponse(
     val advertisementId: Long,
     val likeCount: Long,

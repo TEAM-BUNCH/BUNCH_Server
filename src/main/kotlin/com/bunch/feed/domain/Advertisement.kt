@@ -72,7 +72,10 @@ class Advertisement(
     val createdAt: Instant = Instant.now(),
 
     @Column(name = "updated_at", nullable = false)
-    val updatedAt: Instant = Instant.now()
+    val updatedAt: Instant = Instant.now(),
+
+    @Column(columnDefinition = "text")
+    val description: String? = null
 ) {
     fun place(): PlaceDetails = PlaceDetails.of(placeProvider, placeExternalId, placeName, placeAddress)
 
