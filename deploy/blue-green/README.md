@@ -1,6 +1,6 @@
 # 블루그린 배포 실행
 
-동작·실패 처리·제약은 [배포 계약](../../docs/specs/blue-green-deployment.md)을 따른다.
+동작·실패 처리·제약은 [배포 계약](../../docs/operations/deployment.md)을 따른다.
 기존 서버의 Compose와 `.env`를 사용한다. 아래 예시는 운영 `~/prod` 기준이며 개발은 `~/dev`에서 같은 절차를 수행한다.
 
 ## 최초 도입

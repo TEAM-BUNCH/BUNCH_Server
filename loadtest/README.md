@@ -135,5 +135,5 @@ k6 검증은 실제 바이너리와 로컬 fixture가 필요하며, 준비되지
 - [BOTEM loadtest](https://github.com/KUSITMS-BOTEM/BOTEM-BE/tree/develop/loadtest)
 - [k6 arrival rate](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/)
 - [k6 thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)
-- [사진함 목록 계약](../docs/specs/photo-list.md), [피드 API 계약](../docs/specs/feed-api.md)
-- [인증 계약](../docs/specs/auth.md), [번치 홈 계약](../docs/specs/bunch-home-profile.md)
+- [사진함 목록 계약](../docs/specs/photo/list.md), [피드 API 계약](../docs/specs/feed/api.md)
+- [인증 계약](../docs/specs/auth/login.md), [번치 홈 계약](../docs/specs/bunch/home.md)
