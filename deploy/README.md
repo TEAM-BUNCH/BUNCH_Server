@@ -3,8 +3,8 @@
 서버 3분리(운영 앱 서버 · 운영 DB 서버 · N100 홈서버 개발 환경)와 Tailscale + SSH 키 자동 배포를
 기준으로 구성·이전·검증 절차를 정리한다.
 
-- 서버 배치·네트워크 경계: [환경 계약](../docs/specs/environments.md)
-- 무중단 블루그린 동작·복구: [블루그린 계약](../docs/specs/blue-green-deployment.md) · [블루그린 실행 안내](blue-green/README.md)
+- 서버 배치·네트워크 경계: [환경 계약](../docs/operations/environments.md)
+- 무중단 블루그린 동작·복구: [블루그린 계약](../docs/operations/deployment.md) · [블루그린 실행 안내](blue-green/README.md)
 
 ## 디렉터리 구조
 
@@ -222,7 +222,7 @@ deploy/
 
 기존 사전 마운트와 환경 경로를 유지한다. 사전 파일은 같은 디렉터리의 임시 파일로 준비한 뒤
 원자 교체하고 블루그린 deploy로 앱을 다시 기동한다. 형식·동작은
-[금칙어 사전 안내](../README.md#공통-금칙어-사전)를 따른다.
+[금칙어 사전 안내](../docs/specs/common/profanity.md)를 따른다.
 
 ## 로컬 검증
 

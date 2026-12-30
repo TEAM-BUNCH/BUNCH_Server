@@ -125,7 +125,7 @@ systemctl show bunch-pg-backup.service -p Result -p ExecMainExitTimestamp -p NRe
 장애 또는 변경마다 환경, KST 시각, 배포 SHA와 슬롯, 영향 구간, 조치, 정상화 근거, 미확인 사항을 남긴다. 알림 변경에는 등록 규칙 수와 누락 UID, 최근 평가 상태, Discord 수신 시각을 함께 남긴다. 인증 정보와 원문 로그는 붙이지 않는다.
 
 - **배포 기준** — .github/workflows/ci.yml, .github/scripts/deploy_blue_green.sh, deploy/blue-green/README.md
-- **관측 기준** — docs/specs/monitoring.md, deploy/monitoring, 운영 앱의 ~/bunch-deploy/monitoring과 ~/monitoring/grafana
+- **관측 기준** — docs/operations/monitoring.md, deploy/monitoring, 운영 앱의 ~/bunch-deploy/monitoring과 ~/monitoring/grafana
 - **백업 기준** — DB 서버의 systemd 유닛과 운영자 Mac의 ~/.local/share/bunch-pg-backup/README.md
 
 ## 7. DB 모니터링을 다른 호스트로 옮길 때
