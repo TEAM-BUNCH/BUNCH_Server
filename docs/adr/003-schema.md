@@ -26,6 +26,17 @@ PostgreSQL의 테이블·제약·인덱스 변경과 기존 데이터 이관은 
 SQL에 이관 순서와 중단 조건을 명시하면 모든 환경에서 같은 기준을 적용할 수 있다.
 대신 엔티티와 SQL을 함께 관리해야 하며, 매핑 검증만으로는 데이터 보존이나 모든 인덱스의 동작을 확인할 수 없다.
 
+## 블루그린 전환 중 스키마가 보이는 시점
+
+2026-12-30 [#356](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/356)에서 기동 시 대기 중인 마이그레이션을
+한 트랜잭션으로 묶었다(`spring.flyway.group=true`). 파일마다 커밋하면 V73이 광고 숨김에 필수 열을 추가한 뒤
+[V79](../../src/main/resources/db/migration/V79__legacy_advertisement_hides.sql)가 기존 요청의 누락 값을 채우기 전까지
+V71 앱의 쓰기가 실패한다. 두 버전이 함께 반영돼야 이전 슬롯이 중간 스키마를 보지 않는다.
+
+그룹 안에서 실패하면 변경 전체가 취소된다. 대신 DDL 잠금이 커밋까지 이어진다.
+트랜잭션 밖에서 실행해야 하는 SQL이나 오래 걸리는 이관이 생기면 [배포 절차](../operations/deployment.md#v71-슬롯과-광고-숨김-호환)를 먼저 검토한다.
+[회귀 테스트](../../src/test/kotlin/com/bunch/feed/AdvertisementPlaceHistoryMigrationIntegrationTest.kt)는 V79 실패 후 V71 쓰기와 재시도 시 데이터 보존을 검증한다.
+
 ## 이전 앱으로 되돌릴 수 있는 조건
 
 [블루그린 배포](012-blue-green.md)에서는 후보 앱이 스키마를 바꾼 뒤에도 이전 앱이 같은 DB를 읽고 쓴다.

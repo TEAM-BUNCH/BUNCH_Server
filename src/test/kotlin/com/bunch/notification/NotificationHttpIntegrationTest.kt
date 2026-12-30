@@ -397,6 +397,18 @@ class NotificationHttpIntegrationTest : BunchIntegrationSupport() {
         assertThat(opened.path("publishedDraft").path("bundleId").asLong()).isEqualTo(bundle.id)
         assertThat(opened.path("publishedDraft").path("publisherNickname").asText())
             .isEqualTo(members.findById(owner.memberId).orElseThrow().nickname)
+
+        // Clients that only parse target re-read the snapshot before showing the draft editor.
+        val target = opened.path("target")
+        val snapshot = mvc.perform(
+            get(
+                "/api/v1/bunches/{bunchId}/bundles/{bundleId}",
+                target.path("bunchId").asLong(),
+                target.path("bundleId").asLong()
+            ).header(HttpHeaders.AUTHORIZATION, bearer(owner))
+        ).expectSuccessEnvelope().andReturn().data()
+        assertThat(snapshot.path("status").asText()).isEqualTo("PUBLISHED")
+        assertThat(snapshot.path("publisherNickname")).isEqualTo(opened.path("publishedDraft").path("publisherNickname"))
     }
 
     private fun producerFixture(): ProducerFixture {

@@ -24,15 +24,8 @@
 GET /api/v1/bunches/{bunchId}/photos/undated
 ```
 
-| 항목 | 타입 | 필수 | 설명 |
-| --- | --- | --- | --- |
-| `bunchId` (경로) | Long | O | 조회할 번치 |
-| `memberId` | Long | 선택 | 이 멤버가 올린 사진만 조회한다. 없으면 전체 |
-| `cursor` | String | 선택 | 이전 응답의 `nextCursor`. 없으면 첫 페이지 |
-| `size` | Int | 선택 | 한 번에 가져올 장수. 기본 60, 1~100 |
-
-- 인증이 필요하다. 가입을 완료한 그 번치의 ACTIVE 멤버만 조회할 수 있다(3.1.1).
-- 사진함 목록과 같은 `memberId`·`cursor`·`size` 규칙을 쓴다. `cursor`는 앱이 해석하지 않고 그대로 되돌려 보낸다.
+인증·소속 조건과 `bunchId`·`memberId`·`cursor`·`size`는 [사진함 목록의 요청 규칙](list.md#요청)을 따른다.
+다음 페이지는 미확인 목록에서 받은 `nextCursor`를 사용한다.
 
 ### 응답
 
