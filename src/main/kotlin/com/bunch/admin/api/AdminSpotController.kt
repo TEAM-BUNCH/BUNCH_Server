@@ -51,8 +51,8 @@ class AdminSpotController(
         @RequestPart("spot")
         request: AdminSpotRequest,
         @RequestPart("photo", required = false)
-        photo: MultipartFile?
-    ) = noStore(spots.create(request, photo))
+        photos: List<MultipartFile>?
+    ) = noStore(spots.create(request, photos.orEmpty()))
 
     @PutMapping("/{spotId}", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun update(
@@ -63,8 +63,8 @@ class AdminSpotController(
         @RequestPart("spot")
         request: AdminSpotRequest,
         @RequestPart("photo", required = false)
-        photo: MultipartFile?
-    ) = noStore(spots.update(admin.adminId, spotId, request, photo))
+        photos: List<MultipartFile>?
+    ) = noStore(spots.update(admin.adminId, spotId, request, photos.orEmpty()))
 
     @GetMapping("/{spotId}")
     fun detail(

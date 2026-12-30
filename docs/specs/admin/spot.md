@@ -1,6 +1,6 @@
 # 어드민 번치 스팟 관리 서버·DB 계약
 
-이슈 #283(등록·수정), #285(목록·상세·노출 중지), #286(성과 집계). 원문은 어드민 기능명세 9.4(ADMIN-04)이다.
+이슈 #283(등록·수정), #285(목록·상세·노출 중지), #286(성과 집계), #358(사진·상세 소개). 원문은 어드민 기능명세 9.4(ADMIN-04)이다.
 BUNCH SPOT은 피드 광고 카드
 ([피드 광고](../feed/ads.md))다. 모든 API는 관리자 인증이 필요하다([관리자 인증](auth.md)).
 성과를 모으는 앱 API는 [피드 광고](../feed/ads.md)에 있다.
@@ -16,7 +16,7 @@ BUNCH SPOT은 피드 광고 카드
 | `POST /api/v1/admin/spots/{spotId}/stop` | 노출 중지 |
 
 `POST`·`PUT`은 `multipart/form-data`다. `spot` 파트(`application/json`, 필수)와 `photo` 파트(선택)를 보낸다.
-폼 전체를 보내며, 보내지 않은 값은 비운다. 사진만은 보내지 않으면 저장한 것을 유지한다.
+폼 전체를 보내며, 보내지 않은 값은 비운다. 사진과 상세 소개는 생략하면 유지한다.
 
 ### spot 파트
 
@@ -25,19 +25,21 @@ BUNCH SPOT은 피드 광고 카드
 | `mode` | 필수 | `DRAFT`(임시 저장), `REGISTER`(등록·수정) |
 | `name` | 필수 | 장소명 15자 |
 | `introduction` | 필수 | 한 줄 소개 20자 |
+| `description` | 선택 | 상세 소개 100자(공백 포함), 줄바꿈 유지. 수정 시 생략·null은 유지, 빈 문자열·공백만 보내면 삭제 |
+| `photoOrder` | 선택 | 저장할 사진 순서. 기존 사진 ID와 새 파일을 뜻하는 `"new"`의 배열 |
 | `tags` | 선택 | 4개, 각 10자, 중복·빈 값 불가 |
 | `place` | 필수 | `{provider, externalId, name, address}`. 화면의 장소 검색에서 고른 값([장소 입력](../place/search.md)) |
 | `locationGuide` | 필수 | 위치 안내 25자 |
 | `externalLink` | 선택 | 등록할 때 `https://`로 시작해야 한다. 2048자 |
 | `startDate`, `endDate` | 필수 | `YYYY-MM-DD`(한국 시간). 종료일은 시작일 이후 |
-| `removePhoto` | 선택 | 임시 저장한 사진을 지운다 |
+| `removePhoto` | 선택 | 임시 저장한 대표 사진을 지운다. `photoOrder`와 함께 true로 보낼 수 없다 |
 
-글자 수는 앞뒤 공백을 뺀 grapheme 수다. 길이·태그 제한은 임시 저장에도 적용한다.
+상세 소개를 제외한 글자 수는 앞뒤 공백을 뺀 grapheme 수다. 길이·태그 제한은 임시 저장에도 적용한다.
 
 ### 응답
 
 `{id, status, name, introduction, tags, locationGuide, externalLink, place, startDate, endDate, photoUrl,
-createdAt, updatedAt, changes, performance}`. `status`는 `DRAFT`, `SCHEDULED`, `LIVE`, `ENDED`다.
+photoUrls, photoIds, description, createdAt, updatedAt, changes, performance}`. `status`는 `DRAFT`, `SCHEDULED`, `LIVE`, `ENDED`다.
 임시 저장은 비어 있는 값이 `null`이다.
 `photoUrl`은 서명 URL(2시간)이며, 이전 방식의 광고는 저장된 주소 그대로다.
 
@@ -46,7 +48,16 @@ createdAt, updatedAt, changes, performance}`. `status`는 `DRAFT`, `SCHEDULED`, 
 
 ## 사진
 
-JPG·PNG 1장, 10MB 이하, 가로·세로 4096px 이하. 형식은 파일 내용으로 판단한다. 자르지 않으며,
+등록 시 1~4장, 임시 저장 시 0~4장이다. `photoUrls`와 `photoIds`는 같은 순서의 배열이며 사진이 없으면 둘 다 비어 있다.
+첫 사진이 카드와 목록의 `photoUrl`이다. `photoIds`는 수정에 쓰는 문자열이며 외부 URL로 만든 이전 광고 사진은 `"legacy"`다.
+
+- 신규 파일마다 같은 이름의 `photo` 파트를 보낸다. `photoOrder` 없이 여러 장을 보내면 전부 교체하고 한 장만 보내면 대표만 교체한다.
+- `photoOrder`를 보내면 이 스팟의 기존 ID만 한 번씩 쓸 수 있다. 빠진 사진은 삭제하고 `"new"`마다 파일 하나를 보낸 순서대로 넣는다.
+  예를 들어 `["42", "new", "31"]`은 기존 42번을 대표로, 새 파일을 두 번째로, 기존 31번을 마지막으로 둔다.
+  `[]`는 임시 저장 사진을 모두 비운다. 잘못된 순서나 파일 수 불일치는 `COMMON_001/400`이다.
+- 상세 소개와 사진 변경을 이력에 남긴다. 대표 사진은 기존 열에, 나머지는 순서와 함께 별도로 저장한다.
+
+JPG·PNG 장당 10MB 이하, 가로·세로 4096px 이하. 형식은 파일 내용으로 판단한다. 자르지 않으며,
 EXIF 방향을 적용해 WebP로 변환해 저장한다(촬영 위치 등 부가 정보는 남지 않고, PNG의 투명한 부분은 흰색).
 신규 키는 `spots/{uuid}/photo.webp`이며 기존 JPEG 키도 지원한다. 바꾸거나 지운 사진은 커밋 뒤에 삭제하고, 저장에 실패한 요청의 사진도 삭제한다.
 
@@ -66,7 +77,7 @@ EXIF 방향을 적용해 WebP로 변환해 저장한다(촬영 위치 등 부가
 
 ## 수정
 
-- 등록한 스팟은 `DRAFT`로 되돌릴 수 없고, 사진은 바꿀 수만 있다.
+- 등록한 스팟은 `DRAFT`로 되돌릴 수 없고, 사진은 최소 한 장을 남긴다.
 - 노출 중인 스팟은 시작일을 바꿀 수 없다.
 - 종료한 스팟도 수정할 수 있다. 중지한 스팟(`active=false`)은 수정해도 다시 노출하지 않는다.
 - 바뀐 값마다 `spot_changes`에 한 줄을 남긴다(예: `한 줄 소개 ‘A’ → ‘B’`, `대표 사진 변경`).

@@ -12,9 +12,12 @@ object AdminSpotChanges {
     fun describe(
         before: SpotContent,
         after: SpotContent,
-        photoChanged: Boolean
+        photoChanged: Boolean,
+        extraPhotosChanged: Boolean
     ): List<String> = listOfNotNull(
         "대표 사진 변경".takeIf { photoChanged },
+        "추가 사진 변경".takeIf { extraPhotosChanged },
+        line("상세 소개", before.description, after.description),
         line("장소명", before.name, after.name),
         line("한 줄 소개", before.introduction, after.introduction),
         line("태그", tags(before.tags), tags(after.tags)),

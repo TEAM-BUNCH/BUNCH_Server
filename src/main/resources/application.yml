@@ -21,7 +21,7 @@ spring:
   servlet:
     multipart:
       max-file-size: 30MB
-      max-request-size: 31MB
+      max-request-size: 41MB
   application:
     name: bunch
   profiles:

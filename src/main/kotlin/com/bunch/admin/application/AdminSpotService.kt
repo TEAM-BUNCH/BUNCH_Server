@@ -12,18 +12,18 @@ import com.bunch.feed.domain.SpotSaveMode
 import com.bunch.feed.domain.SpotStatus
 import com.bunch.feed.domain.RegisteredSpotRow
 import com.bunch.feed.domain.SpotContent
-import com.bunch.feed.domain.SpotDraftRow
 import com.bunch.feed.domain.SpotPhoto
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageUrls
 import com.bunch.global.image.SpotImageStorage
 import com.bunch.global.image.StoredImage
-import com.bunch.image.domain.ImageAsset
 import com.bunch.image.domain.ImageAssetRepository
 import com.bunch.image.application.ImageAssetService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.annotation.Isolation
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.multipart.MultipartFile
 import java.time.Clock
@@ -45,29 +45,35 @@ class AdminSpotService(
     private val clock: Clock,
     transactionManager: PlatformTransactionManager
 ) {
+    private companion object {
+        const val MAX_PHOTOS = 4
+    }
+
     private val transactions = TransactionTemplate(transactionManager)
 
     fun create(
         request: AdminSpotRequest,
-        photo: MultipartFile?
+        files: List<MultipartFile>
     ): AdminSpotResponse {
         val content = AdminSpotInput.read(request)
         val now = now()
         if (request.mode == SpotSaveMode.REGISTER) {
-            if (photo == null) AdminSpotInput.reject("photo")
+            if (files.isEmpty()) AdminSpotInput.reject("photo")
             requireNotPast(content, now)
-        } else if (photo == null && AdminSpotInput.isBlank(content)) {
+        } else if (files.isEmpty() && AdminSpotInput.isBlank(content)) {
             AdminSpotInput.reject("mode")
         }
 
-        return keeping(photo) { uploaded ->
+        return keeping(request, files) { uploaded ->
             val id = spots.nextId()
-            val asset = uploaded?.let(images::store)
-            if (request.mode == SpotSaveMode.DRAFT) {
-                spots.insertDraft(id, content, asset?.id, now)
+            val photos = orderedPhotos(request, emptyList(), uploaded)
+            val draft = request.mode == SpotSaveMode.DRAFT
+            if (draft) {
+                spots.insertDraft(id, content, photos.firstOrNull()?.assetId, now)
             } else {
-                spots.register(id, content, uploadedPhoto(requireNotNull(asset)), now)
+                spots.register(id, content, photos.first(), now)
             }
+            if (photos.size > 1) spots.replaceExtraPhotos(id, photos.drop(1), draft)
             read(id, now)
         }
     }
@@ -76,28 +82,44 @@ class AdminSpotService(
         adminId: Long,
         spotId: Long,
         request: AdminSpotRequest,
-        photo: MultipartFile?
+        files: List<MultipartFile>
     ): AdminSpotResponse {
-        val content = AdminSpotInput.read(request)
+        val input = AdminSpotInput.read(request)
         val now = now()
-        // Nothing is uploaded for a spot that is not there.
         if (spotId <= 0 || (spots.findDraft(spotId) == null && spots.findRegistered(spotId) == null)) notFound()
 
-        return keeping(photo) { uploaded ->
-            // A draft that another request registers meanwhile is found as a registered spot.
+        return keeping(request, files) { uploaded ->
+            // Reload under the parent lock: another request may have registered this draft during upload.
             val draft = spots.findDraft(spotId, lock = true)
-            if (draft != null) {
-                saveDraft(draft, request, content, uploaded, now)
+            val spot = if (draft == null) spots.findRegistered(spotId, lock = true) ?: notFound() else null
+            val previous = draft?.content ?: requireNotNull(spot).content
+            val content = if (request.description == null) input.copy(description = previous.description) else input
+            val before = listOfNotNull(draft?.photo ?: spot?.photo) + spots.extraPhotos(spotId)
+            val photos = orderedPhotos(request, before, uploaded)
+            val savingDraft = request.mode == SpotSaveMode.DRAFT
+            if (spot != null) {
+                if (savingDraft) AdminSpotInput.reject("mode")
+                change(adminId, spot, content, before, photos, now)
+            } else if (savingDraft) {
+                if (photos.isEmpty() && AdminSpotInput.isBlank(content)) AdminSpotInput.reject("mode")
+                spots.updateDraft(spotId, content, photos.firstOrNull()?.assetId, now)
             } else {
-                val spot = spots.findRegistered(spotId, lock = true) ?: notFound()
-                change(adminId, spot, request, content, uploaded, now)
+                requireNotPast(content, now)
+                spots.register(spotId, content, photos.first(), now)
             }
+            val registering = draft != null && !savingDraft
+            if (before.drop(1) != photos.drop(1) || registering) {
+                spots.replaceExtraPhotos(spotId, photos.drop(1), savingDraft)
+            }
+            if (registering) spots.deleteDraft(spotId)
+            before.filterNot { it in photos }.forEach { images.releaseAfterCommit(it.assetId) }
             read(spotId, now)
         }
     }
 
-    fun detail(spotId: Long): AdminSpotResponse =
-        requireNotNull(transactions.execute { read(spotId, now()) })
+    // The cover and extra photos must come from the same edit.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    fun detail(spotId: Long): AdminSpotResponse = read(spotId, now())
 
     /**
      * Takes a registered spot out of the feed before its end (9.4.14). One that has ended cannot be stopped (9.4.13),
@@ -114,54 +136,26 @@ class AdminSpotService(
         }
     }
 
-    // Saves a draft again, or registers it. It keeps its id.
-    private fun saveDraft(
-        draft: SpotDraftRow,
-        request: AdminSpotRequest,
-        content: SpotContent,
-        uploaded: StoredImage?,
-        now: Instant
-    ) {
-        val asset = uploaded?.let(images::store)
-        val before = draft.photo?.assetId
-        val kept = asset?.id ?: before?.takeUnless { request.removePhoto }
-        if (request.mode == SpotSaveMode.DRAFT) {
-            if (kept == null && AdminSpotInput.isBlank(content)) AdminSpotInput.reject("mode")
-            spots.updateDraft(draft.id, content, kept, now)
-        } else {
-            if (kept == null) AdminSpotInput.reject("photo")
-            requireNotPast(content, now)
-            spots.register(draft.id, content, SpotPhoto(kept, null, null), now)
-            spots.deleteDraft(draft.id)
-        }
-        if (before != kept) images.releaseAfterCommit(before)
-    }
-
-    // Edits a registered spot: it cannot go back to being a draft, and what is changed is written down.
     private fun change(
         adminId: Long,
         spot: RegisteredSpotRow,
-        request: AdminSpotRequest,
         content: SpotContent,
-        uploaded: StoredImage?,
+        before: List<SpotPhoto>,
+        photos: List<SpotPhoto>,
         now: Instant
     ) {
-        if (request.mode != SpotSaveMode.REGISTER) AdminSpotInput.reject("mode")
-        // A registered spot always has a photo: it can only be replaced.
-        if (request.removePhoto && uploaded == null) AdminSpotInput.reject("photo")
         if (content.startDate != spot.content.startDate) {
             val live = SpotStatus.registered(spot.active, spot.startsAt, spot.endsAt, now) == SpotStatus.LIVE
             // A spot without a period was made before periods; it is given its first one.
             if (live && spot.content.startDate != null) AdminSpotInput.reject("startDate")
             requireNotPast(content, now)
         }
-        val changes = AdminSpotChanges.describe(spot.content, content, uploaded != null)
+        val changes = AdminSpotChanges.describe(
+            spot.content, content, before.first() != photos.first(), before.drop(1) != photos.drop(1)
+        )
         if (changes.isEmpty()) return
-
-        val photo = uploaded?.let { uploadedPhoto(images.store(it)) } ?: spot.photo
-        spots.update(spot.id, content, photo, now)
+        spots.update(spot.id, content, photos.first(), now)
         changes.forEach { spots.recordChange(spot.id, it, adminId, now) }
-        if (uploaded != null) images.releaseAfterCommit(spot.photo.assetId)
     }
 
     private fun read(
@@ -191,39 +185,89 @@ class AdminSpotService(
         updatedAt: Instant,
         changes: List<AdminSpotChange> = emptyList(),
         performance: AdminSpotPerformance? = null
-    ) = AdminSpotResponse(
-        id = id,
-        status = status,
-        name = content.name,
-        introduction = content.introduction,
-        tags = content.tags,
-        locationGuide = content.locationGuide,
-        externalLink = content.externalLink,
-        place = content.place,
-        startDate = content.startDate,
-        endDate = content.endDate,
-        photoUrl = photo?.objectKey?.let(imageUrls::full) ?: photo?.url,
-        createdAt = createdAt,
-        updatedAt = updatedAt,
-        changes = changes,
-        performance = performance
-    )
+    ): AdminSpotResponse {
+        val photos = listOfNotNull(photo) + spots.extraPhotos(id)
+        val urls = photos.map { it.objectKey?.let(imageUrls::full) ?: requireNotNull(it.url) }
+        return AdminSpotResponse(
+            id = id,
+            status = status,
+            name = content.name,
+            introduction = content.introduction,
+            description = content.description,
+            tags = content.tags,
+            locationGuide = content.locationGuide,
+            externalLink = content.externalLink,
+            place = content.place,
+            startDate = content.startDate,
+            endDate = content.endDate,
+            photoUrl = urls.firstOrNull(),
+            photoUrls = urls,
+            photoIds = photos.map { it.reference() },
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+            changes = changes,
+            performance = performance
+        )
+    }
 
-    private fun <T : Any> keeping(
-        photo: MultipartFile?,
-        action: (StoredImage?) -> T
-    ): T {
-        val uploaded = photo?.let(storage::upload)
+    // A spot can have at most one pre-upload, external photo.
+    private fun SpotPhoto.reference() = assetId?.toString() ?: "legacy"
+
+    private fun orderedPhotos(
+        request: AdminSpotRequest,
+        before: List<SpotPhoto>,
+        uploaded: List<StoredImage>
+    ): List<SpotPhoto> {
+        val order = request.photoOrder
+        val fresh = uploaded.map { image ->
+            val asset = images.store(image)
+            SpotPhoto(asset.id, asset.objectKey, null)
+        }
+        val photos = when {
+            order != null -> {
+                val existing = before.associateBy { it.reference() }.toMutableMap()
+                val files = fresh.iterator()
+                order.map { id ->
+                    if (id == "new") files.next() else existing.remove(id) ?: AdminSpotInput.reject("photoOrder")
+                }
+            }
+            // A single file from the original form replaces only the cover.
+            fresh.size == 1 -> fresh + before.drop(1)
+            fresh.isNotEmpty() -> fresh
+            request.removePhoto -> before.drop(1)
+            else -> before
+        }
+        if (request.mode == SpotSaveMode.REGISTER && photos.isEmpty()) AdminSpotInput.reject("photo")
+        return photos
+    }
+
+    private fun keeping(
+        request: AdminSpotRequest,
+        files: List<MultipartFile>,
+        action: (List<StoredImage>) -> AdminSpotResponse
+    ): AdminSpotResponse {
+        if (files.size > MAX_PHOTOS) AdminSpotInput.reject("photo")
+        request.photoOrder?.let { order ->
+            if (request.removePhoto || order.size > MAX_PHOTOS || order.count { it == "new" } != files.size) {
+                AdminSpotInput.reject("photoOrder")
+            }
+        }
+        // Legacy removePhoto is draft-only without a replacement, even when another photo could become the cover.
+        if (request.mode == SpotSaveMode.REGISTER && request.removePhoto && files.isEmpty()) {
+            AdminSpotInput.reject("photo")
+        }
+        val uploaded = mutableListOf<StoredImage>()
         try {
+            files.forEach { uploaded += storage.upload(it) }
             return requireNotNull(transactions.execute { action(uploaded) })
         } catch (failure: Exception) {
-            // A commit whose answer was lost may have kept the file after all.
-            if (uploaded != null && !assets.existsByObjectKey(uploaded.objectKey)) storage.delete(uploaded.objectKey)
+            // A commit whose answer was lost may have kept the files after all.
+            uploaded.forEach {
+                if (!assets.existsByObjectKey(it.objectKey)) storage.delete(it.objectKey)
+            }
             throw failure
         }
     }
-
-    private fun uploadedPhoto(asset: ImageAsset) = SpotPhoto(asset.id, asset.objectKey, null)
 
     // The first day cannot be before today (9.4.9).
     private fun requireNotPast(
