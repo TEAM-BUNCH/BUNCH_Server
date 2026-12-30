@@ -17,7 +17,7 @@ import com.bunch.push.domain.PushDeviceRepository
 import com.bunch.push.domain.PushJob
 import com.bunch.push.domain.PushJobRepository
 import com.bunch.push.domain.PushJobStatus
-import com.bunch.push.infra.ApnsResponse
+import com.bunch.push.infra.PushResponse
 import com.bunch.notification.domain.NotificationTarget
 import com.bunch.push.domain.PushAlert
 import com.bunch.push.domain.PushAps
@@ -142,7 +142,7 @@ class PushActivityConcurrencyIntegrationTest : BunchIntegrationSupport() {
     fun `activity merge crossing grouping deadline preserves sent job without sending again`() {
         val (notification, job) = fixture()
         val sentAt = requireNotNull(notification.groupUntil).plusSeconds(1)
-        respond(job, ApnsResponse(200, null))
+        respond(job, PushResponse(200, null))
 
         mergeAcross(notification, job) {
             now = sentAt
@@ -167,7 +167,7 @@ class PushActivityConcurrencyIntegrationTest : BunchIntegrationSupport() {
         val (notification, job) = fixture()
         val attemptedAt = requireNotNull(notification.groupUntil).plusSeconds(1)
         val retryAt = attemptedAt.plus(Duration.ofMinutes(15))
-        respond(job, ApnsResponse(503, "ServiceUnavailable"))
+        respond(job, PushResponse(503, "ServiceUnavailable"))
 
         mergeAcross(notification, job) {
             now = attemptedAt
@@ -209,7 +209,7 @@ class PushActivityConcurrencyIntegrationTest : BunchIntegrationSupport() {
         }
     }
 
-    private fun respond(job: PushJob, response: ApnsResponse) {
+    private fun respond(job: PushJob, response: PushResponse) {
         val device = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
         `when`(
             apns.send(

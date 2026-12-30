@@ -17,11 +17,13 @@ interface PushDeviceRepository : JpaRepository<PushDevice, Long> {
     @Query("""
         select d from PushDevice d
         where d.installationId = :installationId
-           or (d.environment = :environment and d.topic = :topic and d.tokenHash = :tokenHash)
+           or (d.provider in :providers and d.environment = :environment
+               and d.topic = :topic and d.tokenHash = :tokenHash)
         order by d.id
     """)
     fun findForRegistrationLocked(
         installationId: UUID,
+        providers: List<PushProvider>,
         environment: PushDeviceEnvironment,
         topic: String,
         tokenHash: String

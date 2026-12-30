@@ -1,4 +1,4 @@
-# 개인 푸시·APNs 계약 — #48
+# 개인 푸시·APNs·FCM 계약 — #48 · #360
 
 [알림 Spec](inbox.md)·[inbox API](api.md)·[저장 계약](storage.md)의 기기별 전송 계약이다.
 기능·테스트·V15 migration과 함께 관리한다. 앱 내 알림은 개인 푸시 설정과 독립적이다.
@@ -15,13 +15,13 @@
 | `GET /members/me/push-preferences` | 없음 | `{enabled,categories}` ([상세](#push-preferences)) |
 | `PATCH /members/me/push-preferences` | `{enabled?,categories?}` | `{enabled,categories}` |
 
-`installationId`는 설치별 UUID다. 토큰은 APNs Data를 hex로 인코딩한 짝수 길이 2~4096자(1~2048 bytes)이며,
+`installationId`는 설치별 UUID다. 기존 iOS 경로의 토큰은 APNs Data를 hex로 인코딩한 짝수 길이 2~4096자(1~2048 bytes)이며,
 32 bytes로 고정하지 않는다. 대문자 입력도 소문자로 정규화한다. 토큰은 응답에 포함하지 않는다.
 환경은 `SANDBOX`/`PRODUCTION`, 권한은 `NOT_DETERMINED`/`DENIED`/`AUTHORIZED`/`PROVISIONAL`이다.
 topic과 endpoint는 서버 설정을 사용하며 앱이 지정하지 않는다. 해당 환경의 topic이 없으면 400이다.
 
 - 앱 시작·로그인·토큰 콜백·권한 변경 때 같은 설치에 PUT한다. 같은 귀속·토큰·권한이면 no-op이며 기존 pending job을 보존한다.
-- 다른 회원/sid 또는 새 설치로 같은 환경/topic/token을 등록하면 이전 귀속의 미전송 job을 취소하고 현재 바인딩으로 교체한다.
+- 다른 회원/sid 또는 새 설치로 같은 발송사(APNs 또는 FCM)/환경/topic/token을 등록하면 이전 귀속의 미전송 job을 취소하고 현재 바인딩으로 교체한다.
 - DELETE는 본인·현재 sid 소유만 해제한다. 이미 없으면 성공, 다른 귀속이면 404 `RESOURCE_001`이다.
 - 로그아웃은 현재 sid의 기기와 pending job만 해제·취소한다. 다른 sid는 유지한다.
   등록·해제·로그아웃은 회원 잠금 아래 활성 session을 다시 확인한다.
@@ -35,6 +35,48 @@ topic과 endpoint는 서버 설정을 사용하며 앱이 지정하지 않는다
 
 ```json
 {"enabled":true,"categories":{"BUNDLE_NEWS":true,"MEMBER_ROLE":true,"FOLLOW":false,"REACTION":true}}
+```
+
+### Android 등록과 수신 (#360 · NOTI-03)
+
+[PRD](../../PRD.md)의 iOS 출시 범위는 유지한다. #360은 Android 서버 연동 준비이며,
+Android 인증(#361)과 실기기 통합 검증(#362), 출시 결정은 별도다.
+
+같은 인증·권한·응답으로 `PUT /api/v1/members/me/push-devices/{installationId}/android`를 사용한다.
+구버전의 iOS PUT으로 대체 호출하지 않는다. DELETE와 설정은 공통이다.
+
+```json
+{"provider":"FCM_TOKEN","deviceToken":"ExampleCaseSensitive:android_01","environment":"SANDBOX","authorizationStatus":"AUTHORIZED"}
+```
+
+- [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/#getdevicepushtokenasync)의
+  `getDevicePushTokenAsync()`가 반환한 Android 네이티브 등록 토큰(data)은 `FCM_TOKEN` → HTTP v1 `message.token`이다.
+  Expo Push Service 토큰은 지원하지 않는다.
+- [신규 Firebase SDK 권장 방식](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)은
+  FCM 등록 성공 콜백(onRegistered)의 FID를 `FCM_FID` → `message.fid`로 보낸다. 설치 UUID와 다르다.
+  한 앱에서 두 등록 방식을 섞지 않는다. 전환 시 같은 설치 UUID로 교체한다.
+- 식별자는 공백 없는 ASCII 1~4096자이며 대소문자를 보존한다. 종류를 문자열 모양으로 추측하지 않는다.
+  권한은 NOT_DETERMINED, DENIED, AUTHORIZED 중 하나다. PROVISIONAL은 iOS 전용이다.
+  비활성·필수 설정 누락·서버 환경 불일치·잘못된 종류나 형식은 400이다. 프로젝트와 인증 정보는 서버에서만 정한다.
+- [FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages)은 발송 시점의
+  `aps.alert`를 `message.notification.title/body`로 옮긴다. `message.data` 값은 전부 문자열이다.
+  앱은 eventId(UUID)로 중복을 구분하고 type을 확인한 뒤 target을 JSON 객체로 한 번 파싱한다.
+  notificationId가 있으면 10진 문자열 그대로 target.bunchId와 함께 아래 open API를 호출한다.
+  detached는 키를 생략하며 open하지 않는다. 잘못된 값으로 이동하지 않고 현재 접근 권한을 확인한다.
+- [FCM 오류](https://firebase.google.com/docs/cloud-messaging/error-codes) 중 HTTP 404와
+  google.firebase.fcm.v1.FcmError의 UNREGISTERED가 모두 확인된 경우에만 현재 등록을 무효화한다.
+  INVALID_ARGUMENT, SENDER_ID_MISMATCH, 인증·프로젝트 오류는 해당 작업만 실패한다.
+  429·5xx·통신 장애는 아래 공통 재시도 규칙을 적용한다. Android TTL은 24시간 만료까지 남은 초다.
+
+예를 들어 답글 알림에서 앱이 읽는 `data`는 다음과 같다. `target` 안의 ID는 원래 JSON 타입을 유지한다.
+
+```json
+{
+  "eventId": "c340f5c9-1208-4692-a782-cebf4a76b316",
+  "type": "SOCIAL_COMMENT_CREATED",
+  "notificationId": "801",
+  "target": "{\"kind\":\"BUNDLE_COMMENTS\",\"bunchId\":42,\"bundleId\":900,\"targetBunchId\":7,\"sourceBunchId\":12,\"commentId\":1002,\"parentCommentId\":1001}"
+}
 ```
 
 <a id="push-preferences"></a>
@@ -94,11 +136,11 @@ V15는 다음 세 테이블을 추가한다. 기존 `notifications`를 포함해
 
 | 테이블 | 주요 컬럼·키·삭제 관계 |
 | --- | --- |
-| `push_devices` | bigint identity PK; installation UUID UNIQUE; member FK CASCADE; sid UUID; environment/topic; AES-256-GCM token BYTEA; SHA-256 hash CHAR(64); authorization; registered_at |
+| `push_devices` | bigint identity PK; installation UUID UNIQUE; member FK CASCADE; sid UUID; provider(V81); environment/topic; AES-256-GCM token BYTEA; SHA-256 hash CHAR(64); authorization; registered_at |
 | `push_preferences` | member PK/FK CASCADE; enabled; 카테고리 JSONB(V35, 없는 키는 켜짐); 예전 종류별 override JSONB(V15, 더 이상 읽지 않음); updated_at |
 | `push_jobs` | UUID PK; device FK SET NULL; recipient member FK CASCADE; sid; nullable bunch ID(회원 정지·해제는 null, 의도적으로 FK 없음); nullable notification FK SET NULL; dedupe/type/payload JSONB/status/attempts/available_at/expires_at/sent_at/last_error_code/created_at |
 
-기기는 `(environment,topic,token_hash)` UNIQUE, `(member_id,session_id)` 인덱스를 가진다.
+V81부터 기기는 `(APNs 여부,environment,topic,token_hash)` UNIQUE, `(member_id,session_id)` 인덱스를 가진다.
 job은 `(recipient_member_id,device_id,dedupe_key)` UNIQUE와 `(status,available_at,id)` 인덱스를 가진다.
 상태는 `PENDING/SENT/FAILED/CANCELLED`, attempts는 0~5다. 토큰 원문·JWT·인증 헤더는 로그/전송 기록에 남기지 않는다.
 종료 job은 생성 후 30일 경과 시 정리한다. 회원 삭제는 FK로 기기·설정·job을 제거한다.
@@ -120,13 +162,13 @@ writer는 기존 업무 트랜잭션을 요구하며 실패하면 모두 롤백�
 [삭제 #50](https://github.com/Kusitms-34th-Bunch/BUNCH_Server/issues/50)의 실제 업무 트랜잭션에서 연결한다.
 이용 정지·해제(#295)는 [신고 처리·정지 계약](../admin/report-action.md)의 정지(`AdminReportActionService`),
 관리자 해제(`AdminBunchSuspensionService`·`AdminMemberSuspensionService`), 만료 주기 작업(`SuspensionExpiryPushSweeper`)
-트랜잭션에서 각각 같은 DB 트랜잭션으로 `push_jobs`를 등록하며, APNs 호출은 트랜잭션 밖에서 `PushWorker`가 수행한다.
+트랜잭션에서 각각 같은 DB 트랜잭션으로 `push_jobs`를 등록하며, APNs·FCM 호출은 트랜잭션 밖에서 `PushWorker`가 수행한다.
 V70은 `bunch_suspensions.release_notified_at`과 `member_suspensions.release_notified_at` 및 만료 조회 부분 인덱스를 추가하고,
 이미 해제되었거나 마이그레이션 시점에 이미 만료된 행을 백필해 과거 정지의 소급 발송을 막는다.
 `release_notified_at` 원자 claim(`FOR UPDATE SKIP LOCKED`), 관리자 해제와 만료 처리의 동일 `dedupe_key`
 (`BUNCH_SUSPENSION_RELEASED:{suspensionId}`, `MEMBER_SUSPENSION_RELEASED:{suspensionId}`),
 `(recipient_member_id, device_id, dedupe_key)` 유일성으로 **outbox 작업 중복 등록 방지**를 보장한다.
-이는 작업 등록의 중복 방지이며, APNs 응답 유실·프로세스 중단 시 재시도에 따른 APNs 최종 수신의 exactly-once와는 다르다.
+이는 작업 등록의 중복 방지이며, 발송사 응답 유실·프로세스 중단 시 재시도에 따른 최종 수신의 exactly-once와는 다르다.
 공동 관리자/인계(11~13)와 공개 전환(16)은 각 기능의 실제 notification 저장 지점에 연결했다.
 현재 연결은 번들·리마인드·참여·역할·이탈·삭제·공개 전환·팔로우(1~7/9~19)다.
 전체 21종 중 별도 생산자가 없는 아래 세 종류를 완료로 표시하지 않는다.
@@ -139,7 +181,7 @@ V70은 `bunch_suspensions.release_notified_at`과 `member_suspensions.release_no
 실제 삭제는 [공통 접근](../feed/api.md)·[알림 API](api.md)로 재검사한다.
 검토 후 삭제·과거 전역 COMMENT 숨김의 V52 전환은 [신고 계약](../feed/reports.md)을 따른다.
 
-단일 worker가 15초마다 최대 50개 due job을 처리한다. 시도 횟수와 다음 시각을 DB에 먼저 커밋하고 HTTP는 트랜잭션 밖에서 호출한다.
+worker가 기본 15초마다 APNs와 FCM 각각 최대 50개씩 발송 시각이 된 작업을 처리한다. 시도 횟수와 다음 시각을 DB에 먼저 커밋하고 HTTP는 트랜잭션 밖에서 호출한다.
 전송 직전 계정·개인 설정·현재 기기 귀속·sid/Redis session·번치 소속·초안 참여/상태·차단을 다시 검사한다.
 14/15는 현재 번치 소속을 요구하지 않는다. 무효 대상은 CANCELLED이며 업무 성공/inbox를 되돌리지 않는다.
 이용 정지·해제 4종(`BUNCH_SUSPENDED`, `BUNCH_SUSPENSION_RELEASED`, `MEMBER_SUSPENDED`, `MEMBER_SUSPENSION_RELEASED`)은
@@ -153,19 +195,19 @@ V70은 `bunch_suspensions.release_notified_at`과 `member_suspensions.release_no
 코멘트 작성 완료·초안 참여 제외·발행·삭제 때 pending reminder를 업무와 함께 취소하고 worker도 현재 상태를 재검사한다.
 프로세스 중단·응답 유실 시 재전송 가능성이 있으므로 정확히 한 번의 최종 전달을 보장하지 않는다.
 
-JDK 21 HTTP/2와 기존 JWT 도구로 ES256 provider 인증을 사용한다. provider JWT는 50분 캐시하고 20분 이내 불필요하게 재발급하지 않는다.
+APNs는 JDK 21 HTTP/2와 기존 JWT 도구로 ES256 provider 인증을 사용한다. provider JWT는 50분 캐시하고 20분 이내 불필요하게 재발급하지 않는다.
 요청 헤더는 `apns-topic`, `apns-push-type:alert`, `apns-priority:10`, job UUID인 `apns-id`,
 발생 후 24시간인 `apns-expiration`이다. endpoint 연결 제한은 3초, 개별 요청 제한은 10초다.
 
 | 응답·상태 | 처리 |
 | --- | --- |
-| APNs 200 | SENT; 접수 성공이며 실제 표시/읽음 증거는 아님 |
+| APNs·FCM 200 | SENT; 접수 성공이며 실제 표시/읽음 증거는 아님 |
 | 410 Unregistered / BadDeviceToken / DeviceTokenNotForTopic | 시도 당시 hash·등록 시각이 여전히 같은 기기만 삭제·pending 취소; 새 등록은 보존 |
 | 429 / 5xx / 연결 실패·timeout | 15분 후 재시도; 더 긴 Retry-After 존중; 총 5회·발생 후 24시간 이내 |
 | ExpiredProviderToken | 갱신 가능한 시점에 재서명/재시도; 기기 삭제 금지 |
 | `PayloadTooLarge` | body를 줄여도 payload의 metadata/title만으로 4096 bytes를 초과하면 해당 job만 `FAILED` 처리한다. attempt를 증가시키지 않고 같은 queue의 다른 job을 막지 않는다 |
 | 그 외 provider 인증·topic·payload·4xx | FAILED; 같은 payload 무한 재시도 금지 |
-| Redis 장애 | 15분 후 자격 재확인; 실제 APNs 미시도는 attempts를 소모하지 않음 |
+| Redis 장애 | 15분 후 자격 재확인; 실제 전송 미시도는 attempts를 소모하지 않음 |
 | 만료·횟수 소진 | FAILED |
 
 payload는 UTF-8 JSON 4096 bytes 이하, `aps.alert.title/body`, `sound:default`, `eventId/type/target/notificationId`다.
@@ -219,7 +261,8 @@ open 응답의 `available`·`target`이 권위 있는 최신 결과이며, unava
 
 `PUSH_DEVICE_ENCRYPTION_KEY`는 Base64 인코딩한 32-byte AES 키다. APNs는 `APNS_TEAM_ID`, `APNS_KEY_ID`,
 `APNS_PRIVATE_KEY`(PKCS#8 PEM 또는 DER의 Base64), `APNS_SANDBOX_TOPIC`, `APNS_PRODUCTION_TOPIC`을 설정한다.
-키 원문을 저장소에 넣지 않는다. provider 설정이 없으면 worker는 job을 소비하지 않는다.
+키 원문을 저장소에 넣지 않는다. 설정이 빠진 발송사의 작업만 보류한다.
+FCM은 기본 비활성이다. [환경별 설정과 롤백 절차](../../operations/environments.md#android-fcm-활성화와-롤백-360)를 따른다.
 기본 APNs endpoint는 Apple sandbox/production이며 loopback HTTP는 자동 테스트에서만 사용한다.
 기존 `async-job.worker.enabled=false`로 전역 스케줄링을 끄면 테스트는 `runOnce`를 직접 호출한다.
 

@@ -5,6 +5,7 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
 import com.bunch.notification.domain.NotificationType
+import com.bunch.push.application.PushJobWriter
 import com.bunch.push.domain.PushDeviceRepository
 import com.bunch.push.domain.PushJob
 import com.bunch.push.domain.PushJobRepository
@@ -45,6 +46,11 @@ import java.util.concurrent.TimeUnit
 
 @SpringBootTest(
     properties = [
+        "notification.push.fcm.enabled=true",
+        "notification.push.fcm.environment=SANDBOX",
+        "notification.push.fcm.project-id=bunch-test",
+        "notification.push.fcm.client-email=mock@example.test",
+        "notification.push.fcm.private-key=unused",
         "notification.push.apns.sandbox-topic=com.bunch.integration.test",
         "notification.push.apns.production-topic=com.bunch.integration.test.production",
         "notification.push.device-encryption-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
@@ -70,6 +76,9 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var jobs: PushJobRepository
+
+    @Autowired
+    private lateinit var writer: PushJobWriter
 
     @Autowired
     private lateinit var cipher: DeviceTokenCipher
@@ -334,6 +343,116 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
         patchPreferences(auth, """{"enabled":"false"}""")
             .expectError(ErrorCode.INVALID_JSON)
     }
+
+    @Test
+    fun `android binding preserves case and pending replay then cancels on account transfer and logout`() {
+        val first = member()
+        val second = member()
+        val auth = sessionFor(first)
+        val other = sessionFor(second)
+        val installation = UUID.randomUUID()
+        val token = "AbC:Def-123"
+        android(auth, installation, token).expectSuccessEnvelope()
+            .andExpect(jsonPath("$.data.deviceToken").doesNotExist())
+        val device = devices.findAllByMemberId(first).single()
+        assertThat(device.topic).isEqualTo("bunch-test")
+        assertThat(device.provider.name).isEqualTo("FCM_TOKEN")
+        assertThat(cipher.decrypt(device.tokenCiphertext)).isEqualTo(token)
+        val job = jobs.saveAndFlush(testJob(
+            UUID.randomUUID(), device.id, first, UUID.fromString(auth.sessionId), create(first).id, Instant.now()
+        ))
+        android(auth, installation, token).expectSuccessEnvelope()
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
+        android(other, UUID.randomUUID(), token.lowercase()).expectSuccessEnvelope()
+        assertThat(devices.findAllByMemberId(first)).hasSize(1)
+        android(other, installation, token).expectSuccessEnvelope()
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(devices.findAllByMemberId(first)).isEmpty()
+        assertThat(devices.findAllByMemberId(second)).hasSize(2)
+        android(other, installation, "ExampleFID", "FCM_FID").expectSuccessEnvelope()
+        assertThat(devices.findAllByMemberId(second).single { it.installationId == installation }.provider.name)
+            .isEqualTo("FCM_FID")
+        logout(other).andExpect(status().isOk)
+        assertThat(devices.findAllByMemberId(second)).isEmpty()
+    }
+
+    @Test
+    fun `android endpoint rejects wrong environment provider and non native tokens`() {
+        val auth = sessionFor(member())
+        val id = UUID.randomUUID()
+        android(auth, id, "token", environment = "PRODUCTION").andExpect(status().isBadRequest)
+        android(auth, id, "abcd", "APNS").andExpect(status().isBadRequest)
+        listOf("", "a b", "토큰", "ExpoPushToken[abc]", "ExponentPushToken[abc]", "a".repeat(4097)).forEach {
+            android(auth, id, it).andExpect(status().isBadRequest)
+        }
+        assertThat(devices.count()).isZero()
+    }
+
+    @Test
+    fun `concurrent token and FID registration of one target leaves a single owner`() {
+        val accounts = listOf(sessionFor(member()), sessionFor(member()))
+        val pool = Executors.newFixedThreadPool(2)
+        val start = java.util.concurrent.CyclicBarrier(2)
+        try {
+            val requests = accounts.mapIndexed { index, auth ->
+                pool.submit<Int> {
+                    start.await(5, TimeUnit.SECONDS)
+                    val provider = if (index == 0) "FCM_TOKEN" else "FCM_FID"
+                    android(auth, UUID.randomUUID(), "SameAndroidTarget", provider).andReturn().response.status
+                }
+            }
+            requests.forEach { assertThat(it.get(10, TimeUnit.SECONDS)).isEqualTo(200) }
+            assertThat(devices.count()).isEqualTo(1)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `same account has one suspension job per authorized device and Android permission change cancels only its job`() {
+        val member = member()
+        val auth = sessionFor(member)
+        val installation = UUID.randomUUID()
+        register(auth, UUID.randomUUID(), "ABCD").expectSuccessEnvelope()
+        android(auth, installation, "ABCD").expectSuccessEnvelope()
+        val androidId = devices.findAllByMemberId(member).single { it.installationId == installation }.id
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+        fun enqueue() = TransactionTemplate(transactionManager).executeWithoutResult {
+            writer.enqueueDetached(
+                listOf(member), null, NotificationType.MEMBER_SUSPENDED, "suspension:360",
+                "title", "body", mapOf("kind" to "MEMBER_SUSPENSION"), now
+            )
+        }
+        enqueue()
+        enqueue()
+        assertThat(jobs.findAll()).hasSize(2).allMatch {
+            it.expiresAt == now.plus(1, ChronoUnit.DAYS) && it.payload.eventId == it.id
+        }
+        android(auth, installation, "ABCD", permission = "DENIED").expectSuccessEnvelope()
+        val result = jobs.findAll()
+        assertThat(result.single { it.deviceId == androidId }.status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(result.single { it.deviceId != androidId }.status).isEqualTo(PushJobStatus.PENDING)
+    }
+
+    private fun android(
+        auth: Auth,
+        id: UUID,
+        token: String,
+        provider: String = "FCM_TOKEN",
+        environment: String = "SANDBOX",
+        permission: String = "AUTHORIZED"
+    ): ResultActions = mvc.perform(
+        put("/api/v1/members/me/push-devices/$id/android")
+            .header(HttpHeaders.AUTHORIZATION, bearer(auth))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(mapOf(
+                "provider" to provider,
+                "deviceToken" to token,
+                "environment" to environment,
+                "authorizationStatus" to permission,
+                "projectId" to "ignored"
+            )))
+    )
 
     private fun register(auth: Auth, installationId: UUID, token: String): ResultActions = mvc.perform(
         put("/api/v1/members/me/push-devices/$installationId")
