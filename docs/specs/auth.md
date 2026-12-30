@@ -258,7 +258,7 @@ Apple 탈퇴·토큰 취소는 App Store 심사 요건(가이드라인 5.1.1(v))
 - 최종 사진 저장만 실패: 기본 이미지로 **가입은 완료**한다.
 
 전송은 가입 multipart 요청에서 수행한다. 런타임은 비공개 R2만 사용하며 프로필 객체는
-`profiles/<UUID>/profile.jpg` 한 개, DB는 기존 자산 ID/FK와 `objectKey`만 보존한다.
+[사진함 기반 계약](photo-foundation.md)에 따라 한 개만 저장한다. DB는 기존 자산 ID/FK와 `objectKey`만 보존한다.
 기존 권한 확인 뒤 `imageUrl`에 UTC 정시 기준 2시간 후 만료되는 서명 URL을 만들고, 없으면 기존처럼
 `null`을 반환한다. URL은 저장·재생하지 않으며 만료되면 기존 프로필 조회 API를 다시 호출한다.
 프로필 저장·정제·실패 fallback과 세부 환경변수·이전 절차는 [로그인·온보딩 API 계약](login-onboarding-api.md)과

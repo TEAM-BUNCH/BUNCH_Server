@@ -51,7 +51,7 @@
   재생할 결과가 없어 받지 않는다.
 
 `ownerBunches[].imageUrl`과 오류 상세의 `imageUrl`은 기존 번치 권한 확인 뒤 UTC 정시 기준 2시간 후 만료되는
-`profiles/<UUID>/profile.jpg` signed URL이며, 번치 프로필이 없으면 `null`이다. URL은 저장·재생하지
+프로필 이미지 signed URL이며, 번치 프로필이 없으면 `null`이다. URL은 저장·재생하지
 않고 만료되면 이 기존 withdrawal-check API를 다시 호출한다.
 
 ## 처리 순서(7.6.4 로직 2, 한 트랜잭션)

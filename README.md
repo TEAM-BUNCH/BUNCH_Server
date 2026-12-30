@@ -27,7 +27,7 @@
   </tr>
   <tr>
     <td><strong>01　공동 사진함</strong><br>같은 파일을 여러 명이 올려도 사진은 한 장으로 합치고 업로더를 모두 기록합니다.</td>
-    <td><strong>02　번들 추천</strong><br>사진의 촬영 날짜와 위치를 바탕으로 함께 묶을 사진을 제안합니다.</td>
+    <td><strong>02　번들 추천</strong><br>촬영 날짜를 기준으로 함께 묶을 사진을 제안합니다.</td>
   </tr>
   <tr>
     <td><img src="docs/images/bundle-pick.png" alt="사진에 반응을 남기고 다른 멤버의 픽을 확인하는 화면"></td>
@@ -46,7 +46,7 @@
 | --- | --- | --- |
 | **인증 · 온보딩** | `auth`, `member` | Kakao · Google · Apple 네이티브 SDK ID Token OIDC(JWKS) 검증, Redis 세션·JWT 관리(WS 단기 토큰 포함), 약관 동의·프로필 설정·탈퇴 |
 | **번치 · 멤버십** | `bunch` | 번치 생성·초대 링크/코드 발급·참여, 역할(`OWNER` / `CO_OWNER` / `MEMBER`) 관리, 발행 번들 수 기반 뭉치 Stage 계산, 이용 제한 |
-| **공동 사진함 · 추천** | `photo`, `recommendation`, `image` | 파일 해시/이미지 지문 기반 중복 사진 병합(공동 업로더 목록), 날짜/위치 기반 번들 후보·조합 추천, WebP 변환 및 R2 공용 `image_assets` 참조 보호 |
+| **공동 사진함 · 추천** | `photo`, `recommendation`, `image` | 파일 해시/이미지 지문 기반 중복 사진 병합(공동 업로더 목록), 촬영 날짜 기반 번들 후보·조합 추천, WebP 변환 및 R2 공용 `image_assets` 참조 보호 |
 | **실시간 공동 편집** | `bundle` | REST + WebSocket/STOMP(`/ws`) 기반 공동 Draft 편집, Automerge 제목 CRDT, 비독점 presence(`BEGIN`/`END`/`TYPE`), 사진 픽, `Idempotency-Key` 멱등성 |
 | **피드 · 소셜 · 장소 · 콕** | `feed`, `social`, `place`, `kok` | Keyset 커서 기반 공개 피드, 번치 단위 팔로우·좋아요·신고·차단, 개인+번치 배지 댓글/답글, 번들 위치·장소 콕(`pinned_places`), 광고 노출 |
 | **알림 · 푸시 · 비동기** | `notification`, `push`, `global/job` | 앱 내 알림 및 APNs HTTP/2 푸시(딥링크 포함), 외부 큐 없이 DB 기반 `async_jobs` 점유·재시도 워커로 후처리 및 푸시 복구 |
@@ -69,6 +69,15 @@
 | 운영 | Grafana에서 Prometheus 지표와 Loki 로그를 조회합니다. 앱과 DB 수집 중단, 백업 실패, DB 자원 부족은 Discord로 알립니다. |
 
 ### 서버 설계에서 다룬 문제
+
+[기술 결정 기록(ADR)](docs/adr/)에서 설계가 바뀐 이유를 시간순으로 볼 수 있습니다.
+여러 기능에 영향을 주고 되돌리기 어려운 선택은 [작성·리뷰 규칙](CONTRIBUTING.md#기술-결정-기록)에 따라 한 파일에 한 결정씩 남깁니다.
+
+| 주제 | 관련 결정 |
+| --- | --- |
+| 데이터와 작업 처리 | [공동 업로더](docs/adr/005-shared-photos.md) · [DB 작업 큐](docs/adr/006-durable-jobs.md) · [푸시 발송](docs/adr/007-push-outbox.md) |
+| 클라이언트 연동 | [공동 편집](docs/adr/009-collaborative-editing.md) · [사진 직접 업로드](docs/adr/016-direct-photo-upload.md) |
+| 운영과 복구 | [블루그린](docs/adr/012-blue-green.md) · [환경 분리](docs/adr/017-runtime-isolation.md) · [DB 복구](docs/adr/018-database-recovery.md) |
 
 - **사진 전송 도중 사용자가 앱을 닫으면?** 서명 URL로 업로드한 객체를 서버가 다시 확인하고, 완료 요청이 누락된 세션도 후속 작업으로 처리합니다. [사진 업로드 계약](docs/specs/photo-box.md)
 - **여러 명이 동시에 번들 제목을 바꾸면?** 제목은 문자 단위 변경을 병합하고, 사진과 장소는 각 항목의 ID를 기준으로 편집합니다. [공동 편집 계약](docs/specs/bundle.md)
@@ -122,6 +131,7 @@ BUNCH_Server/
 ├── docs/
 │   ├── PRD.md                      # 제품 요구사항 및 우선순위
 │   ├── GROUND_RULES.md             # 개발 순서 · 구현 · 검증 규칙
+│   ├── adr/                        # 기술 결정의 배경 · 대안 · 재검토 조건
 │   ├── images/                     # README 프로젝트 이미지 자산
 │   └── specs/                      # 도메인별 확정 Spec 및 API 계약
 ├── .github/workflows/              # CI · 자동 롤아웃 · Discord 알림 워크플로우
@@ -268,6 +278,7 @@ python3 deploy/monitoring/smoke_test.py
 | 문서 | 내용 |
 | --- | --- |
 | [PRD](docs/PRD.md) | 제품 범위 · 우선순위 · 도메인 · 공통 정책 |
+| [기술 결정 기록](docs/adr/) | 설계 배경 · 대안 · 결정의 영향 · 재검토 조건 |
 | [개발 규칙](docs/GROUND_RULES.md) | 작업 순서 · 구현 · 검증 · 완료 조건 |
 | [인증 Spec](docs/specs/auth.md) / [회원 탈퇴](docs/specs/member-withdrawal.md) | 로그인 · 약관 · 프로필 · 가입 완료 · 세션 · 탈퇴 |
 | [온보딩 Spec](docs/specs/onboarding.md) / [로그인·온보딩 API](docs/specs/login-onboarding-api.md) | 번치 생성 · 초대 발급 · 참여 · 웹 초대장 · 확정 계약 |

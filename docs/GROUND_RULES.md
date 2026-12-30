@@ -86,7 +86,8 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
   Kotlin 컴파일이나 문서 링크 점검을 별도 정적 분석 통과라고 보고하지 않는다.
 - 실제 SDK 수동 검증 전에는 전체 제공자 연동 완료라고 주장하지 않는다.
 - 실행 결과는 PR과 완료 보고에 남긴다. 제품 계약에는 테스트 기준과 남은 검증만 두고
-  실행 로그를 계속 누적하지 않는다. 결정 이유는 해당 Spec과 필요한 Lore trailer에 남긴다.
+  실행 로그를 계속 누적하지 않는다. 여러 기능에 영향을 주는 선택은
+  [ADR 작성 기준](../CONTRIBUTING.md#기술-결정-기록)을 확인하고, 구현 세부 판단은 필요한 Lore trailer에 남긴다.
 
 ## 5. 필수 완료 조건
 

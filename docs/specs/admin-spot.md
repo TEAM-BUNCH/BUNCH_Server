@@ -47,8 +47,8 @@ createdAt, updatedAt, changes, performance}`. `status`는 `DRAFT`, `SCHEDULED`, 
 ## 사진
 
 JPG·PNG 1장, 10MB 이하, 가로·세로 4096px 이하. 형식은 파일 내용으로 판단한다. 자르지 않으며,
-EXIF 방향을 적용해 JPEG로 다시 써서 저장한다(촬영 위치 등 부가 정보는 남지 않고, PNG의 투명한 부분은 흰색).
-키는 `spots/{uuid}/photo.jpg`다. 바꾸거나 지운 사진은 커밋 뒤에 삭제하고, 저장에 실패한 요청의 사진도 삭제한다.
+EXIF 방향을 적용해 WebP로 변환해 저장한다(촬영 위치 등 부가 정보는 남지 않고, PNG의 투명한 부분은 흰색).
+신규 키는 `spots/{uuid}/photo.webp`이며 기존 JPEG 키도 지원한다. 바꾸거나 지운 사진은 커밋 뒤에 삭제하고, 저장에 실패한 요청의 사진도 삭제한다.
 
 ## 임시 저장
 

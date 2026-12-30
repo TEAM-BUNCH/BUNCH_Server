@@ -70,8 +70,8 @@ AUTH-01~06, USER-01~02, 번치 생성·초대·참여(상세 2.1~2.7)의 서버 
   이미지·분위기 이름은 앱 매핑이며 초기 Stage는 1이다. Stage·발행 개수는 저장하지 않는다.
 - 앱은 JPEG/PNG/HEIC/WebP를 선택받아 정사각형 JPEG로 변환한다. 서버 wire는 JPEG만 받는다.
   파일 최대 5MiB, 가로·세로 각각 최대 1024, 정사각형. decode 전에 크기를 확인하고
-  JPEG로 재인코딩해 불필요한 EXIF 등 메타데이터를 제외한다.
-- 런타임 프로필 저장소는 비공개 R2이며 `profiles/<UUID>/profile.jpg` 한 객체만 둔다.
+  WebP로 재인코딩해 불필요한 EXIF 등 메타데이터를 제외한다.
+- 비공개 R2에 신규 프로필을 `profiles/<UUID>/profile.webp` 한 객체로 저장한다. 기존 JPEG 키도 지원한다.
   `ImageAsset`에는 object key만 저장하고 기존 `profile_image_asset_id`·자산 ID·FK를 유지한다.
   R2 endpoint/bucket/credentials 환경변수 계약과 이전 순서는 [사진함 기반 계약](photo-foundation.md)과
   [R2 이미지 이전 문서](../r2-migration.md)를 따른다. 사용자 입력 URL을 원격 다운로드하지 않는다.

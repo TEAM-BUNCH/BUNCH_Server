@@ -9,14 +9,14 @@
 
 | API | 구현 | 계약 요약 |
 | --- | --- | --- |
-| `GET /api/v1/members/me/bunches` | [BunchListController](../../src/main/kotlin/com/bunch/bunch/controller/BunchListController.kt) | 서버 현재 번치를 기존 `defaultBunchId`와 활성 소속으로 한 read snapshot에서 반환한다. query로 현재 번치를 덮어쓰지 않는다. |
-| `GET /api/v1/bunches/{bunchId}/home` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/controller/BunchHomeController.kt) | 프로필·권한·멤버/소셜 수·초안/발행 수·Stage·미확인 수를 같은 PostgreSQL snapshot에서 반환한다. |
-| `GET /api/v1/bunches/{bunchId}/members` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/controller/BunchHomeController.kt) | `List<BunchMemberResponse>`; 접근 가능한 ACTIVE 멤버만 반환한다. |
-| `GET /api/v1/bunches/{bunchId}/published-bundles` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/controller/BunchHomeController.kt) | 기존 public bundle card/page를 재사용하며 INTERNAL은 모든 PUBLISHED, EXTERNAL은 PUBLIC PUBLISHED만 반환한다. |
-| `GET /api/v1/bunches/{bunchId}/published-bundles/{bundleId}` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/controller/BunchHomeController.kt) | 목록과 같은 접근 범위의 기존 public bundle detail이다. |
-| `PUT /api/v1/bunches/{bunchId}/last-used` | [BunchController](../../src/main/kotlin/com/bunch/bunch/controller/BunchController.kt) | 회원의 전역 current 전환. ACTIVE 소속을 명시적으로 최근 사용으로 만든다. |
-| `PUT /api/v1/bunches/{bunchId}/profile` | [BunchProfileController](../../src/main/kotlin/com/bunch/bunch/controller/BunchProfileController.kt) | OWNER만 이름·소개·공개 범위·이미지를 `KEEP/REPLACE/RESET`으로 원자 저장한다. `Idempotency-Key`와 `expectedProfileVersion`이 필수다. |
-| `GET /api/v1/bunches/name-availability` | [BunchController](../../src/main/kotlin/com/bunch/bunch/controller/BunchController.kt) | `excludeBunchId`는 본인 OWNER 소속만 허용하고 자기 이름만 제외한다. 기존 `normalizedValue`·`available`에 금칙어 상태를 additive로 제공하며, 저장 시 유일성 제약과 [금칙어 계약](profanity.md)을 다시 검사한다. |
+| `GET /api/v1/members/me/bunches` | [BunchController](../../src/main/kotlin/com/bunch/bunch/api/BunchController.kt) | 서버 현재 번치를 기존 `defaultBunchId`와 활성 소속으로 한 read snapshot에서 반환한다. query로 현재 번치를 덮어쓰지 않는다. |
+| `GET /api/v1/bunches/{bunchId}/home` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/api/BunchHomeController.kt) | 프로필·권한·멤버/소셜 수·초안/발행 수·Stage·미확인 수를 같은 PostgreSQL snapshot에서 반환한다. |
+| `GET /api/v1/bunches/{bunchId}/members` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/api/BunchHomeController.kt) | `List<BunchMemberResponse>`; 접근 가능한 ACTIVE 멤버만 반환한다. |
+| `GET /api/v1/bunches/{bunchId}/published-bundles` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/api/BunchHomeController.kt) | 기존 public bundle card/page를 재사용하며 INTERNAL은 모든 PUBLISHED, EXTERNAL은 PUBLIC PUBLISHED만 반환한다. |
+| `GET /api/v1/bunches/{bunchId}/published-bundles/{bundleId}` | [BunchHomeController](../../src/main/kotlin/com/bunch/bunch/api/BunchHomeController.kt) | 목록과 같은 접근 범위의 기존 public bundle detail이다. |
+| `PUT /api/v1/bunches/{bunchId}/last-used` | [BunchController](../../src/main/kotlin/com/bunch/bunch/api/BunchController.kt) | 회원의 전역 current 전환. ACTIVE 소속을 명시적으로 최근 사용으로 만든다. |
+| `PUT /api/v1/bunches/{bunchId}/profile` | [BunchController](../../src/main/kotlin/com/bunch/bunch/api/BunchController.kt) | OWNER만 이름·소개·공개 범위·이미지를 `KEEP/REPLACE/RESET`으로 원자 저장한다. `Idempotency-Key`와 `expectedProfileVersion`이 필수다. |
+| `GET /api/v1/bunches/name-availability` | [BunchController](../../src/main/kotlin/com/bunch/bunch/api/BunchController.kt) | `excludeBunchId`는 본인 OWNER 소속만 허용하고 자기 이름만 제외한다. 기존 `normalizedValue`·`available`에 금칙어 상태를 additive로 제공하며, 저장 시 유일성 제약과 [금칙어 계약](profanity.md)을 다시 검사한다. |
 
 프로필 multipart의 `profile` part는 JSON이고 `photo`는 `REPLACE`에서만 필수다. `KEEP`와
 `RESET`에는 빈 파일 part도 허용하지 않는다. 이름은 기존 `ProfileText`의 trim+NFC/코드 포인트
@@ -96,7 +96,7 @@ query의 `viewerBunchId`·`currentBunchId` 선택 정책을 대체한다. 이 �
 
 - `GET /api/v1/bunches/{bunchId}/members`는 기존 최소 `List<BunchMemberResponse>`를
   그대로 반환한다. 필드는 `memberId`, `nickname`, `imageUrl`, `role`뿐이며 ACTIVE 멤버만
-  포함한다. `imageUrl`은 기존 멤버 권한 확인 뒤 `profiles/<UUID>/profile.jpg`에 대해 정확히
+  포함한다. `imageUrl`은 기존 멤버 권한 확인 뒤 프로필 이미지에 대해
   UTC 정시 기준 2시간 후 만료되도록 서명하며, 이미지가 없으면 JSON `null`이다. URL은 저장·재생하지 않고 만료되면
   이 기존 members API를 다시 호출한다. 내부·외부 모두 배열을 직접 반환하며 wrapper를 만들지 않는다.
 - 역할 필드는 `OWNER`, `CO_OWNER`, `MEMBER`를 유지하고, 앱의 메인/공동 관리자 배지는
@@ -147,7 +147,7 @@ query의 `viewerBunchId`·`currentBunchId` 선택 정책을 대체한다. 이 �
 
 - 이용 정지 번치도 `activeBunches`에 남고 항목의 `suspension`(`{endsAt, permanent}`)으로 구분한다. 정지 번치로의 전환과 비멤버의
   홈 조회 거절은 [번치 이용 제한](admin-report-action.md)(#294)을 따른다.
-- 내부 홈의 `draftCount/publishedCount/stage`는 [BundleService.summary](../../src/main/kotlin/com/bunch/bundle/service/BundleService.kt)의 실제 집계를 재사용한다. Stage 기준은 `0/2/6/10`이고 공개·비공개 `PUBLISHED`를 모두 센다. 외부 응답의 두 count는 `null`이고 stage만 같은 실제 기준으로 유지한다.
+- 내부 홈의 `draftCount/publishedCount/stage`는 [BundleService.summary](../../src/main/kotlin/com/bunch/bundle/application/BundleService.kt)의 실제 집계를 재사용한다. Stage 기준은 `0/2/6/10`이고 공개·비공개 `PUBLISHED`를 모두 센다. 외부 응답의 두 count는 `null`이고 stage만 같은 실제 기준으로 유지한다.
 - `followerCount/followingCount`는 #51의 승인 관계 및 양방향 block 필터를 적용한 repository count를 사용한다. 미구현 값을 0으로 채우지 않는다.
 - 목록의 `defaultBunchId`와 `activeBunches`는 인증 회원의 ACTIVE 소속을 `lastUsedAt DESC, membershipId DESC`로 계산한다. 소속 0개면 current와 default는 `null`이며, query 입력으로 순서를 바꾸지 않는다.
 - 사용자의 명시적 current 전환은 `PUT /api/v1/bunches/{bunchId}/last-used`다. 생성·새 참여의

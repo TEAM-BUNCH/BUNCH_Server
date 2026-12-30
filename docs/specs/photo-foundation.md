@@ -31,9 +31,7 @@ HTTP API는 이 범위에 포함하지 않는다. 업로드 저장 규칙은 [�
 
 `width`·`height`는 EXIF 회전 뒤 보이는 원본의 픽셀 크기다. 신규 업로드 검사 결과를 저장하며
 두 값 모두 양수이거나 둘 다 `null`이다. 기존 사진은 V56에서 `null`로 유지하고 직접 이전 때 채울 수 있다.
-썸네일 크기는 저장하지 않는다. 썸네일 생성은 원본 `width`·`height`와 원본 바이트를
-변경하지 않는다.
-
+썸네일 크기는 저장하지 않는다. 기존 사진에 업로더를 추가할 때도 저장된 크기를 유지한다.
 
 Photo는 번치 사진함의 한 기록이다. 실제 파일은 `ImageAsset`가 가리키며, Photo가
 그 자산을 소유한다.
@@ -63,8 +61,10 @@ DB CHECK와 `Photo` 생성자에서 같은 규칙을 적용한다. `fileHash`는
 `[0-9a-f]{64}`만 허용하며 대문자·구분 기호·다른 길이는 거부한다. 같은 번치에서
 동일한 파일 해시는 하나의 Photo로만 저장한다. 파일 해시는 업로드 입력 바이트의
 SHA-256이며 전역 중복 제거 키가 아니다. 파일명 변경은 해시에 영향을 주지 않지만
-재압축·리사이즈·EXIF 변경으로 바이트가 달라지면 다른 파일로 판별한다. 서버가 실제
-업로드 바이트로 계산하며 클라이언트가 보낸 해시만으로 중복을 확정하지 않는다.
+재압축·리사이즈·EXIF 변경으로 바이트가 달라지면 해시도 달라진다. 같은 번치에 요청의
+`fileHash`와 일치하는 사진이 있으면 presign 단계에서 업로드 없이 합칠 수 있다.
+새 파일은 서버가 임시 JPEG 바이트로 해시를 계산하며, 요청에 해시가 있으면 일치 여부도 확인한다.
+
 앱이 줄이기 전 원본 파일의 SHA-256(`originalFileHash`, 선택, `original_file_hash`)은 같은 번치에서 값이 있는
 행끼리 유일하며(부분 유니크), 이미지 지문이 가까울 때만 같은 사진의 근거로 쓴다([사진함](photo-box.md)).
 해시 계산·중복 병합 API는 사진함 담당자의 범위다. 촬영 날짜·시각은 앱이 전달한 현지 값을
@@ -78,8 +78,8 @@ PostgreSQL의 `captured_time TIME`은 `time(6)` 정밀도 계약이다. 앱 입�
 ### PhotoRecoFeature
 
 추천 번들이 쓰는 사진의 특성이다(추천 번들 조합 명세 4-5). 사진당 1행이고 키는 `photo_id`이며,
-Photo가 지워지면 DB가 함께 지운다(`photo_image_fingerprints`와 같은 보조 테이블 방식). 원본 유형, 품질, AI 분석 상태가 있고
-AI 분석의 모델 버전·응답 원문·분석 시각 컬럼은 자리만 있다(V48, 분석을 만드는 이슈가 채운다).
+Photo가 지워지면 DB가 함께 지운다(`photo_image_fingerprints`와 같은 보조 테이블 방식). 원본 유형과 품질을 사용한다.
+V48의 AI 관련 필드는 [조합 기준 변경](../adr/010-recommendation-inputs.md) 이후 신규 분석에 사용하지 않는다.
 
 | 필드 | 타입·제약 |
 | --- | --- |
@@ -87,7 +87,7 @@ AI 분석의 모델 버전·응답 원문·분석 시각 컬럼은 자리만 있
 | `source` | 선택 `CAMERA`, `SCREENSHOT`, `SAVED`, varchar(16). 비어 있으면 원본 유형을 모른다 |
 | `quality` | 선택 `GOOD`, `NORMAL`, `LOW`, varchar(8). 비어 있으면 품질을 계산하지 못했다 |
 | `aiStatus` | 선택 `PENDING`, `DONE`, `FAILED`, varchar(16). 비어 있으면 분석을 요청한 적이 없다 |
-| `ai_model_version`, `ai_raw`, `analyzed_at` | 선택. 엔티티가 아직 갖지 않는다(분석을 만들 때 매핑한다) |
+| `ai_model_version`, `ai_raw`, `analyzed_at` | 기존 선택 컬럼. 엔티티에 매핑하지 않는다 |
 
 - 새 사진은 항상 행을 만든다. 값은 업로드 요청의 `sourceType`에서 온다(`SAVED_IMAGE`는 `SAVED`로 바꾸고 `UNKNOWN`은 비운다).
 - 이 테이블을 만들기 전에 올라온 사진은 행이 없다. 행이 없는 것은 값이 비어 있는 것과 같다.
@@ -210,8 +210,8 @@ R2 이전은 별도 준비 SQL과 전환 Flyway로 나눈다. 준비 단계는 n
 보존한다. 프로필은 nullable `profile_image_asset_id`를 계속 사용하고 기본 이미지는
 FK와 API `imageUrl`이 모두 `null`이다. 세부 순서와 복구는 [R2 이미지 이전 문서](../r2-migration.md)를 따른다.
 
-프로필의 JPEG·정사각형·크기·메타데이터 제거 검증은 기존 저장소 처리를 유지하며,
-저장 객체는 `profiles/<UUID>/profile.jpg` 한 개다.
+이전 프로필의 `profile.jpg`도 계속 읽을 수 있다.
+
 사진함의 일반 이미지 입력에는 프로필 검증 규칙을 적용하지 않는다. 이미지 저장만
 실패하면 가입은 기본 이미지로 완료하고, 번치 변경 실패 시 기존 이미지를 유지한다.
 
@@ -222,55 +222,39 @@ FK와 API `imageUrl`이 모두 `null`이다. 세부 순서와 복구는 [R2 이�
 외부 URL 호환 계층은 사용하지 않는다. DB의 `ImageAsset`에는 `objectKey`만 저장하고
 기존 자산 ID와 FK를 유지한다.
 
-객체 경로는 다음과 같이 고정한다.
-
-- 사진: `photos/<UUID>/original.jpg`와 같은 디렉터리의 `thumbnail.jpg`.
-- 프로필: `profiles/<UUID>/profile.jpg` 한 객체. 기존 프로필 JPEG·정사각형·1024px·5MiB·메타데이터
-  제거 규칙은 유지한다.
-
 ### 입력 검증과 메모리 경계
 
-`PhotoImageStorage.inspectBytes(bytes, contentType)`는 픽셀을 디코딩하지 않고 JPEG 형식·구조·크기·헤더 해상도·
-위치 메타데이터를 검사해 `PhotoImage`를 반환한다. 보관본 바이트는 재인코딩하지 않고 그대로
-유지하므로 파일 해시도 유지된다. 사진 입력은 30MiB 이하이고, 헤더가 선언한 긴 변은 4096px
-이하여야 하며, EXIF/XMP 위치 정보가 남아 있으면 거부한다. 프로필 입력은 기존 정제 규칙을
-그대로 따른다.
+앱은 서명된 PUT URL로 `staging/photos/<uploadId>.jpg`에 JPEG를 올린다.
+[사진 업로드 작업](async-processing.md#사진-업로드-작업)이 이를 읽어
+`PhotoImageStorage.inspectBytes`로 픽셀 디코딩 전에 형식·구조·크기와 위치 메타데이터를 검사한다.
+입력은 최대 30MiB, 긴 변은 기본 4096px이다. EXIF/XMP 위치 정보가 있으면 거부한다.
+IPTC(APP13) 위치 필드와 EXIF 내장 미리보기는 검사하지 않는다.
 
-기존 검사 범위와 동일하게 IPTC(APP13) 위치 필드와 EXIF에 내장된 미리보기 이미지는 검사하지
-않는다. 원본 바이트 보존은 이 메타데이터까지 제거한다는 보장이 아니며, 검사 확장은 별도 정책
-확정과 회귀 검증이 필요하다.
-
-`ImageUploadLimiter`는 프로세스 전체에서 두 개의 업로드만 허용한다. `PhotoUploadAsyncJobHandler`의
-staging 객체 읽기부터 업로드 완료까지와 `ProfileImageStorage`의 정제부터 R2 PUT까지 같은 경계를
-공유하므로 애플리케이션이 보유하는 업로드 바이트의 최대치는 60MiB다. 이는 multipart 요청
-파싱 한도나 디스크 임시파일 임계값을 새로 정하는 설정이 아니다. multipart 파싱은 서블릿의
-기존 정책과 기본 디스크 임계값을 따르며, permit을 얻기 전에 추가로 전체 바이트를 메모리에
-읽지 않는다. 단, 가입 멱등성 fingerprint를 위한 기존 5MiB 이하 프로필 읽기는 예외다.
-번치 프로필 저장의 멱등 지문은 전체 파일을 추가로 보관하지 않고 8KiB 버퍼로 해시한다.
-
-`ImageDecodeLimiter`도 프로세스 전체 두 permit을 공유하며 fingerprint, 품질 계산, 앱 입력
-축소, 프로필 정제, 사진 썸네일 생성을 함께 제한한다. 새 이미지 라이브러리는 추가하지 않는다.
+검사 결과인 `PhotoImage`에는 입력 바이트와 EXIF 방향을 반영한 크기가 담긴다.
+`fileHash`·이미지 지문·품질은 WebP 변환 전 입력을 기준으로 계산한다.
+`ImageUploadLimiter`는 사진의 임시 객체 읽기부터 업로드 처리까지와 프로필·스팟 업로드에
+프로세스당 두 자리를 공유한다. `ImageDecodeLimiter`는 지문·품질 계산과 이미지 변환 등의
+디코딩을 별도로 두 건까지 허용한다. 이 제한은 디코딩된 픽셀과 인코딩 결과를 포함한
+전체 메모리 사용량의 상한을 보장하지 않는다.
 
 ### 썸네일과 업로드
 
-`PhotoImageStorage.upload`는 DB transaction 밖에서 다음을 한 번 수행한다.
+새 사진을 저장할 때 작업 처리기는 DB 트랜잭션 밖에서 `PhotoImageStorage.upload`를 호출한다.
+`PhotoThumbnail.createPair`는 JPEG를 한 번 디코딩해 EXIF 방향을 적용한 뒤 같은 픽셀에서
+메타데이터 없는 WebP 두 장을 만든다. 별도 썸네일 작업은 없다.
 
-1. ImageIO로 EXIF 방향을 반영해 원본 비율과 전체 영역을 유지하는 fit 썸네일을 만든다.
-   긴 변은 최대 1080px이고 작은 이미지는 확대하지 않으며 JPEG 품질은 85다. 예를 들어
-   1920x2560 원본은 810x1080 썸네일이 된다. 원본 바이트와 원본 `width`·`height`는
-   변경하지 않는다.
-2. 원본을 `original.jpg`로, 방금 만든 썸네일을 `thumbnail.jpg`로 각각 서로 다른 object key에
-   `Cache-Control: private, max-age=3600` metadata와 함께 R2에 PUT한다.
+| 최종 객체 | 내용 |
+| --- | --- |
+| `photos/<UUID>/original.webp` | 입력 해상도를 유지한 보관본, 품질 90. 입력 JPEG 바이트는 보존하지 않는다 |
+| `photos/<UUID>/thumbnail.webp` | 같은 디렉터리의 썸네일, 품질 85. 자르거나 확대하지 않고 이미지 전체의 비율을 유지해 긴 변을 최대 1080px로 맞춘다(1920×2560 → 810×1080) |
 
-썸네일은 큐나 별도 비동기 작업으로 만들지 않는다. JPEG 전체를 대상으로 ImageIO의 bounded
-source subsampling을 적용해 디코딩한 뒤 원본 비율을 유지해 전체 영역을 최종 크기로 줄인다.
-중앙 crop은 하지 않으며, 원본 보관본의 바이트와 해시는 이 과정에서 바뀌지 않는다. 두 PUT 중
-하나라도 실패하면 생성한 사진 객체를 보상 정리하고 업로드 실패로 처리한다.
+두 장을 모두 만든 뒤 보관본, 썸네일 순으로 PUT한다. 어느 PUT이든 실패하면 응답 유실에
+대비해 두 객체의 삭제를 각각 시도한다. 새 사진으로 확정되면 보관본 key만 자산에 저장하고
+`ImageObjectKeys.thumbnail`로 같은 확장자의 썸네일 key를 얻는다. 기존
+`original.jpg`에는 `thumbnail.jpg`가 대응한다.
 
-프로필은 `ProfileImageStorage`가 기존 JPEG 정제 결과를 `profiles/<UUID>/profile.jpg`로
-같은 `Cache-Control: private, max-age=3600` metadata와 함께 PUT한다. 사진·프로필 모두 외부
-저장소 I/O는 DB transaction 밖에서 실행하며, DB 자산 행 삭제와 R2 객체 삭제는 커밋 후에만
-시도한다. restrictive FK가 공유 자산을 보호한다.
+프로필은 `ProfileImageStorage`가 정사각형 JPEG(최대 1024px·5MiB)를 검증하고
+메타데이터를 제거한 `profiles/<UUID>/profile.webp` 한 장(품질 85)을 PUT한다.
 
 ### 표시 URL
 
@@ -281,35 +265,28 @@ source subsampling을 적용해 디코딩한 뒤 원본 비율을 유지해 전�
 유효 시간은 1~2시간이며, 응답 시점부터 항상 2시간인 것은 아니다. 같은 bucket·object key·
 credentials·UTC 시간 슬롯에서는 같은 URL을 만들고 다음 UTC 정시부터 URL이 바뀐다.
 
-- 사진함 목록·카드·Feed는 `thumbnail.jpg`를 기존 `thumbnailUrl` 또는 `coverImageUrl` 필드로
-  제공한다.
-- 사진함·발행 Bundle 상세는 `original.jpg`를 기존 `imageUrl` 필드로 제공한다.
-- 프로필·멤버·업로더 이미지는 `profile.jpg`를 기존 `imageUrl` 필드로 제공한다.
-- `original.jpg`와 `thumbnail.jpg`는 서로 다른 key이므로 각각 요청된 key로 서명하며 URL을
-  서로 재사용하지 않는다. 기존 필드명과 `null`/기본 이미지 fallback을 유지하고 `objectKey`는
-  외부 응답에 내보내지 않는다.
-- 비공개 버킷은 유지한다. signed GET에는 `response-cache-control=private, max-age=3600`을
-  덮어쓰기 파라미터로 넣으므로 기존 객체 metadata를 다시 쓸 필요가 없다. 신규 PUT metadata는
-  위 Cache-Control을 사용한다. URL 만료는 새 요청 URL의 유효성만 끝내며 이미 캐시된 바이트를
-  자동으로 회수·폐기하지 않는다.
-- 기존 정사각형 `thumbnail.jpg` 교체 시 이전 캐시와 구분하기 위해 썸네일 signed GET에만
-  `response-content-disposition=inline; filename="thumbnail-fit.jpg"`를 추가한다. 원본·프로필
-  signed URL에는 이 override를 추가하지 않는다.
+- 사진함 목록·카드·Feed는 썸네일을 `thumbnailUrl` 또는 `coverImageUrl`로, 사진함·발행
+  Bundle 상세는 보관본을 `imageUrl`로 제공한다. 프로필·멤버·업로더 이미지는 프로필 객체를
+  사용한다. 각 key를 따로 서명하고 기존 필드명과 기본 이미지 처리를 유지한다.
+  응답에는 `objectKey`를 노출하지 않는다.
+- 서버의 최종 이미지 PUT에는 `Cache-Control: private, max-age=3600`을 설정한다.
+  signed GET은 기존 JPEG와 신규 WebP 모두 `response-cache-control=private, max-age=3600`으로
+  응답 헤더를 지정한다. URL이 만료돼도 이미 캐시된 바이트가 자동으로 삭제되지는 않는다.
+- 과거 정사각형 썸네일과 캐시를 구분하려고 기존 `photos/.../thumbnail.jpg`의 signed GET에만
+  `response-content-disposition=inline; filename="thumbnail-fit.jpg"`를 추가한다.
+  `thumbnail.webp`와 보관본·프로필에는 붙이지 않는다.
+
 - 서명 URL 자체는 DB·Redis·멱등성 결과·이벤트에 저장하거나 재생하지 않는다. 멱등 성공 재생도
   저장된 object key로 현재 권한을 다시 확인한 뒤 현재 UTC 시간 슬롯의 signed URL을 만든다.
   URL이 만료되면 전용 refresh API를 만들지 않고 같은 기존 조회 API를 다시 호출한다.
 
-세부 이전 순서와 복구는 [R2 이미지 이전 문서](../r2-migration.md)를 따른다. 준비 단계와
-전환 Flyway는 분리하고, 이미 적용된 Flyway는 수정하지 않는다.
-
 ### 저장소 테스트
 
-저장소 테스트는 DB와 실제 R2 없이 로컬 stub으로 R2 PUT·부분 실패 보상·삭제 경계를 검증한다.
-입력 30MiB/헤더 4096px 경계, EXIF 방향·위치 메타데이터, 두 limiter의 동시성, 전체 JPEG를
-bounded source subsampling으로 읽는 원본 비율 유지·전체 영역 fit 썸네일, 긴 변 최대 1080px·확대 없음·
-JPEG 품질 85·1920x2560→810x1080, 원본 바이트·`width`·`height` 불변, object key 경로와 UTC 시간 슬롯
-기준의 deterministic signed GET·`response-cache-control`·신규 PUT Cache-Control·썸네일 전용
-`response-content-disposition` 계약을 포함한다.
+입력 검사 단계의 JPEG 바이트 유지와 최종 WebP 재인코딩을 구분해 검증한다.
+30MiB·4096px 경계, EXIF 방향·위치 정보, 동시성 제한, 보관본 해상도, 썸네일 비율·전체 영역·
+확대 방지를 확인한다. 로컬 R2 stub으로 두 PUT과 부분 실패 보상·삭제를 검증하고,
+JPEG/WebP key 매핑, UTC 시간 슬롯별 서명·만료, 캐시 헤더와 기존 JPEG 썸네일 전용
+`response-content-disposition`을 확인한다.
 
 ## 테스트 기준
 
