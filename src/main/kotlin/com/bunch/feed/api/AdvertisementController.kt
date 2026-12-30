@@ -3,6 +3,7 @@ package com.bunch.feed.api
 import com.bunch.feed.application.AdvertisementService
 import com.bunch.global.common.ApiResponse
 import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -20,6 +21,14 @@ class AdvertisementController(private val advertisements: AdvertisementService) 
     @PutMapping("/pin")
     fun pin(@AuthenticationPrincipal userId: String, @PathVariable advertisementId: Long) =
         ApiResponse.ok(advertisements.pin(userId.toLong(), advertisementId))
+
+    @PutMapping("/like")
+    fun like(@AuthenticationPrincipal userId: String, @PathVariable advertisementId: Long) =
+        ApiResponse.ok(advertisements.like(userId.toLong(), advertisementId))
+
+    @DeleteMapping("/like")
+    fun unlike(@AuthenticationPrincipal userId: String, @PathVariable advertisementId: Long) =
+        ApiResponse.ok(advertisements.unlike(userId.toLong(), advertisementId))
 
     @PostMapping("/impressions")
     fun impression(@AuthenticationPrincipal userId: String, @PathVariable advertisementId: Long): ApiResponse<Unit> {

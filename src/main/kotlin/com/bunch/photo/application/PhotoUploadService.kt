@@ -10,7 +10,6 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageFingerprint
 import com.bunch.global.image.ImageQuality
 import com.bunch.global.image.ImageQualityGrade
-import com.bunch.global.image.ImageUploadLimiter
 import com.bunch.global.image.PhotoImage
 import com.bunch.global.image.PhotoImageStorage
 import com.bunch.global.image.StoredImage
@@ -34,7 +33,6 @@ import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
-import org.springframework.web.multipart.MultipartFile
 import java.time.Instant
 import java.util.UUID
 
@@ -60,11 +58,6 @@ class PhotoUploadService(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val transaction = TransactionTemplate(transactionManager)
-
-    fun upload(command: PhotoUploadCommand, photo: MultipartFile): PhotoUploadResult =
-        ImageUploadLimiter.withPermit {
-            upload(command, storage.inspect(photo))
-        }
 
     fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult {
         validateCommand(command)

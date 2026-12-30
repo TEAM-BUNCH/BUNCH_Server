@@ -3,8 +3,8 @@
 서버 3분리(운영 앱 서버 · 운영 DB 서버 · N100 홈서버 개발 환경)와 Tailscale + SSH 키 자동 배포를
 기준으로 구성·이전·검증 절차를 정리한다.
 
-- 서버 배치·네트워크 경계: [환경 계약](../docs/specs/environments.md)
-- 무중단 블루그린 동작·복구: [블루그린 계약](../docs/specs/blue-green-deployment.md) · [블루그린 실행 안내](blue-green/README.md)
+- 서버 배치·네트워크 경계: [환경 계약](../docs/operations/environments.md)
+- 무중단 블루그린 동작·복구: [블루그린 계약](../docs/operations/deployment.md) · [블루그린 실행 안내](blue-green/README.md)
 
 ## 디렉터리 구조
 
@@ -222,7 +222,7 @@ deploy/
 
 기존 사전 마운트와 환경 경로를 유지한다. 사전 파일은 같은 디렉터리의 임시 파일로 준비한 뒤
 원자 교체하고 블루그린 deploy로 앱을 다시 기동한다. 형식·동작은
-[금칙어 사전 안내](../README.md#공통-금칙어-사전)를 따른다.
+[금칙어 사전 안내](../docs/specs/common/profanity.md)를 따른다.
 
 ## 로컬 검증
 
@@ -240,3 +240,36 @@ python3 deploy/blue-green/smoke_test.py
 
 모니터링 smoke는 격리된 Loki·Prometheus·Grafana와 로컬 HTTP stub을 사용한다.
 Alloy의 실제 로그 수집·공개 Tunnel·운영 Discord 수신·실제 Tailscale/VPC 연결은 별도 확인한다.
+
+## 기획 대시보드 최초 서버 적용
+
+`bunch-product` 대시보드를 운영(`~/prod`) Grafana에서 조회하려면 PostgreSQL 읽기 전용 계정과 환경 변수를 한 번 준비한 뒤 Grafana만 무중단 재생성한다.
+
+1. `~/prod` PostgreSQL에 읽기 전용 계정을 생성한다(`\password grafana_reader`에는 `~/prod/.env`의 `GRAFANA_DB_PASSWORD`와 같은 값을 입력).
+
+```bash
+cd ~/prod
+docker compose exec postgres psql -h 127.0.0.1 -U postgres -d postgres -W
+```
+
+```sql
+CREATE USER grafana_reader;
+\password grafana_reader
+ALTER USER grafana_reader SET default_transaction_read_only = on;
+ALTER USER grafana_reader SET statement_timeout = '5s';
+GRANT CONNECT ON DATABASE bunch TO grafana_reader;
+\connect bunch
+GRANT USAGE ON SCHEMA public TO grafana_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO grafana_reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE bunch IN SCHEMA public GRANT SELECT ON TABLES TO grafana_reader;
+\quit
+```
+
+2. `~/prod/.env`에 `GRAFANA_DB_NAME=bunch`, `GRAFANA_DB_USER=grafana_reader`, `GRAFANA_DB_PASSWORD`를 추가한다.
+3. 저장소의 `deploy/monitoring/grafana/` 변경 파일을 `~/prod/monitoring/grafana/`에 반영한 뒤 Grafana 컨테이너만 재생성한다.
+
+```bash
+cd ~/prod
+docker compose config --quiet
+docker compose up -d --no-deps --force-recreate grafana
+```

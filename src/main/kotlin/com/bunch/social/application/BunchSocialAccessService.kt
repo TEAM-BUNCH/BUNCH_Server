@@ -36,7 +36,7 @@ class BunchSocialAccessService(
         val currentId = current(userId)?.bunch?.id
         notices.requireNoticeIfPresent(userId, targetId)
         if (currentId != null) visible(currentId, targetId)
-        val target = bunches.findById(targetId).orElseThrow { BusinessException(ErrorCode.BUNCH_PROFILE_UNAVAILABLE) }
+        val target = bunches.findById(targetId).orElseThrow { BusinessException(ErrorCode.BUNCH_DELETED) }
         if (requireContent && !canView(target, currentId)) fail(ErrorCode.FORBIDDEN)
         return target
     }

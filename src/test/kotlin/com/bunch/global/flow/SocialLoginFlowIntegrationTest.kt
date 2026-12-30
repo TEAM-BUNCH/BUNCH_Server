@@ -19,16 +19,21 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 import java.net.InetSocketAddress
 import java.security.MessageDigest
+import java.sql.Timestamp
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Date
 import java.util.UUID
 
@@ -40,7 +45,8 @@ class SocialLoginFlowIntegrationTest @Autowired constructor(
     private val json: ObjectMapper,
     private val tokens: TokenProvider,
     private val identities: ExternalIdentityRepository,
-    private val members: MemberRepository
+    private val members: MemberRepository,
+    private val jdbc: JdbcTemplate
 ) {
     companion object {
         private val key = RSAKeyGenerator(2048).keyID("flow-key").generate()
@@ -113,6 +119,82 @@ class SocialLoginFlowIntegrationTest @Autowired constructor(
             memberId
         }
         assertThat(ids.toSet()).hasSize(AuthProvider.entries.size)
+    }
+
+    @Test
+    fun `suspended member can log in, read four-field suspension info, reissue, and log out while other APIs stay refused`() {
+        val subject = "suspended-flow-${UUID.randomUUID()}"
+        val nonce = UUID.randomUUID().toString()
+        val initial = login(AuthProvider.GOOGLE, signedToken(AuthProvider.GOOGLE, subject, nonce), nonce)
+        val memberId = tokens.getUserId(initial.first)
+        val started = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS)
+        val endsAt = started.plus(7, ChronoUnit.DAYS)
+
+        try {
+            jdbc.update(
+                """INSERT INTO member_suspensions (member_id, period, started_at, ends_at, reason, memo)
+                    VALUES (?, 'DAYS_7', ?, ?, 'SPAM', 'internal-only-memo')""",
+                memberId,
+                Timestamp.from(started),
+                Timestamp.from(endsAt)
+            )
+
+            val session = login(AuthProvider.GOOGLE, signedToken(AuthProvider.GOOGLE, subject, nonce), nonce)
+            assertThat(tokens.getUserId(session.first)).isEqualTo(memberId)
+
+            val suspensionBody = mvc.perform(
+                get("/api/v1/members/me/suspension")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer ${session.first}")
+            )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andReturn()
+                .response
+                .getContentAsString(Charsets.UTF_8)
+            val data = json.readTree(suspensionBody)["data"]
+            assertThat(data.fieldNames().asSequence().toSet())
+                .containsExactlyInAnyOrder("type", "reason", "startedAt", "endsAt")
+            assertThat(data["type"].asText()).isEqualTo("TEMPORARY")
+            assertThat(data["reason"].asText()).isEqualTo("SPAM")
+            assertThat(Instant.parse(data["startedAt"].asText())).isEqualTo(started)
+            assertThat(Instant.parse(data["endsAt"].asText())).isEqualTo(endsAt)
+            assertThat(data.has("memo")).isFalse()
+
+            mvc.perform(
+                get("/api/v1/members/me/onboarding")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer ${session.first}")
+            )
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("USER_008"))
+            mvc.perform(
+                post("/api/v1/auth/ws-token")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer ${session.first}")
+            )
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("USER_008"))
+
+            val rotatedBody = reissue(session.second)
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Set-Cookie"))
+                .andReturn()
+                .response
+                .contentAsString
+            val rotatedAccess = json.readTree(rotatedBody).path("data").path("accessToken").asText()
+
+            mvc.perform(
+                post("/api/v1/auth/logout")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer $rotatedAccess")
+            )
+                .andExpect(status().isOk())
+            mvc.perform(
+                get("/api/v1/members/me/suspension")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer $rotatedAccess")
+            )
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("AUTH_001"))
+        } finally {
+            jdbc.update("DELETE FROM member_suspensions WHERE member_id = ?", memberId)
+        }
     }
 
     private fun signedToken(

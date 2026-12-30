@@ -10,6 +10,7 @@ import com.bunch.member.domain.MemberRepository
 import com.bunch.notification.application.NotificationWriter
 import com.bunch.push.application.PushJobWriter
 import jakarta.persistence.EntityManager
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -27,6 +28,7 @@ class InvitationService(
     private val invitations: InvitationRepository,
     private val members: MemberRepository,
     private val notifications: NotificationWriter,
+    private val events: ApplicationEventPublisher,
     private val pushJobs: PushJobWriter,
     private val accessNotices: BunchAccessNoticeService,
     private val input: InvitationInput,
@@ -139,6 +141,7 @@ class InvitationService(
         pushJobs.cancelPendingRemovalNoticeForRejoin(userId, bunch.id)
         accessNotices.removeForRejoin(userId, bunch.id)
         bunch.membershipVersion++
+        events.publishEvent(MemberJoinedEvent(bunch.id))
         notifications.memberJoined(bunch.id, membership.id, userId, member.nickname!!, now)
         return JoinResponse(JoinOutcome.JOINED, BunchResponse.from(bunch, imageUrls.profile(bunch.imageKey)))
     }

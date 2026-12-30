@@ -1,5 +1,6 @@
 package com.bunch.bunch.application
 
+import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bunch.domain.BunchSuspension
 import com.bunch.bunch.domain.BunchSuspensionStatusRepository
 import com.bunch.bunch.api.dto.BunchSuspensionNotice
@@ -12,6 +13,7 @@ import java.time.Clock
 @Component
 class BunchSuspensionGuard(
     private val suspensions: BunchSuspensionStatusRepository,
+    private val bunches: BunchRepository,
     private val clock: Clock
 ) {
     /** The suspension the bunch is under now, or null. */
@@ -24,6 +26,9 @@ class BunchSuspensionGuard(
 
     /** Refuses those who are not its members what a suspended bunch shows; they are not told until when. */
     fun requireProfileAvailable(bunchId: Long) {
-        if (active(bunchId) != null) throw BusinessException(ErrorCode.BUNCH_PROFILE_SUSPENDED)
+        // A suspension record outlives its bunch. A deleted bunch is answered as deleted, not as suspended.
+        if (active(bunchId) != null && bunches.existsById(bunchId)) {
+            throw BusinessException(ErrorCode.BUNCH_PROFILE_SUSPENDED)
+        }
     }
 }

@@ -32,6 +32,9 @@ class BundleRealtimeSessionRegistry {
     fun hasSubscription(connectionId: String, destination: String): Boolean =
         subscriptions[connectionId]?.values?.any { it.destination == destination } == true
 
+    fun hasSubscription(connectionId: String, id: String?, destination: String): Boolean =
+        id != null && subscriptions[connectionId]?.get(id)?.destination == destination
+
     fun topicSubscription(
         connectionId: String,
         destination: String
@@ -40,12 +43,20 @@ class BundleRealtimeSessionRegistry {
             it.destination == destination && it.bundleId != null
         }
 
+    fun revokeBunch(memberId: Long, bunchId: Long) {
+        identities.forEach { (connectionId, actor) ->
+            if (actor.memberId == memberId) {
+                subscriptions[connectionId]?.values?.removeIf { it.bunchId == bunchId && it.bundleId == null }
+            }
+        }
+    }
+
     fun remove(connectionId: String) {
         identities.remove(connectionId)
         subscriptions.remove(connectionId)
     }
 
-    /** Removes connections that currently subscribe to a bundle in the deleted bunch. */
+    /** Removes connections that currently subscribe to the deleted bunch or one of its bundles. */
     fun removeForBunch(bunchId: Long) {
         subscriptions.entries
             .filter { (_, current) -> current.values.any { it.bunchId == bunchId } }

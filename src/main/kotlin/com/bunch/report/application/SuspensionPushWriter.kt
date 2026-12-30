@@ -30,18 +30,13 @@ class SuspensionPushWriter(
     ) {
         val recipientMemberIds = memberships.findActiveMembers(bunchId).map { it.member.id }
         if (recipientMemberIds.isEmpty()) return
-        val body = if (endsAt == null) {
-            "${bunchName} 번치가 운영 정책 위반으로 영구 이용 정지됐어요."
-        } else {
-            "${bunchName} 번치가 운영 정책 위반으로 ${formatDate(endsAt)}까지 이용 정지됐어요."
-        }
         pushJobs.enqueueDetached(
             recipientMemberIds = recipientMemberIds,
             bunchId = bunchId,
             type = NotificationType.BUNCH_SUSPENDED,
             dedupeKey = "BUNCH_SUSPENDED:$suspensionId",
-            title = "번치 이용 정지 안내",
-            body = body,
+            title = "${bunchName} 번치의 이용이 제한됐어요",
+            body = restrictionBody(endsAt),
             target = mapOf("kind" to "BUNCH_SUSPENSION", "bunchId" to bunchId),
             now = now
         )
@@ -61,8 +56,8 @@ class SuspensionPushWriter(
             bunchId = bunchId,
             type = NotificationType.BUNCH_SUSPENSION_RELEASED,
             dedupeKey = "BUNCH_SUSPENSION_RELEASED:$suspensionId",
-            title = "번치 이용 정지 해제 안내",
-            body = "${bunchName} 번치의 이용 정지가 풀렸어요. 지금부터 다시 이용할 수 있어요.",
+            title = "${bunchName} 번치의 이용 제한이 풀렸어요",
+            body = "지금부터 다시 이용할 수 있어요.",
             target = mapOf("kind" to "BUNCH_HOME", "bunchId" to bunchId),
             now = now
         )
@@ -76,18 +71,13 @@ class SuspensionPushWriter(
         now: Instant
     ) {
         if (!isDeliverableMember(memberId)) return
-        val body = if (endsAt == null) {
-            "운영 정책 위반으로 BUNCH 이용이 영구 정지됐어요."
-        } else {
-            "운영 정책 위반으로 ${formatDate(endsAt)}까지 BUNCH 이용이 정지됐어요."
-        }
         pushJobs.enqueueDetached(
             recipientMemberIds = listOf(memberId),
             bunchId = null,
             type = NotificationType.MEMBER_SUSPENDED,
             dedupeKey = "MEMBER_SUSPENDED:$suspensionId",
-            title = "이용 정지 안내",
-            body = body,
+            title = "BUNCH 이용이 제한됐어요",
+            body = restrictionBody(endsAt),
             target = mapOf("kind" to "MEMBER_SUSPENSION"),
             now = now
         )
@@ -105,8 +95,8 @@ class SuspensionPushWriter(
             bunchId = null,
             type = NotificationType.MEMBER_SUSPENSION_RELEASED,
             dedupeKey = "MEMBER_SUSPENSION_RELEASED:$suspensionId",
-            title = "이용 정지 해제 안내",
-            body = "이용 정지가 풀렸어요. 지금부터 다시 BUNCH를 이용할 수 있어요.",
+            title = "BUNCH 이용 제한이 풀렸어요",
+            body = "지금부터 다시 BUNCH를 이용할 수 있어요.",
             target = mapOf("kind" to "APP_HOME"),
             now = now
         )
@@ -117,11 +107,12 @@ class SuspensionPushWriter(
         return member.accountStatus == AccountStatus.ACTIVE && member.signupStatus == SignupStatus.COMPLETED
     }
 
-    private fun formatDate(endsAt: Instant): String =
-        DATE_FORMATTER.format(endsAt.atZone(SEOUL))
+    private fun restrictionBody(endsAt: Instant?): String =
+        if (endsAt == null) "운영정책 위반으로 더 이상 이용할 수 없어요."
+        else "운영정책 위반으로 ${DATE_FORMATTER.format(endsAt.atZone(SEOUL))}까지 이용할 수 없어요."
 
     private companion object {
         val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
-        val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy.MM.dd")
+        val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy년 M월 d일")
     }
 }

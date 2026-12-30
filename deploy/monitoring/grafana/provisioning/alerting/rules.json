@@ -172,6 +172,836 @@
               }
             }
           ]
+        },
+        {
+          "uid": "bunch-db-down",
+          "title": "BUNCH · DB 메트릭 수집 중단 또는 2분 이상 지연",
+          "condition": "B",
+          "for": "1m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "DB 메트릭 수집 중단 또는 2분 이상 지연",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "301"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "critical",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "1 - ((min(up{job=\"bunch-db\"}) or vector(0)) * (time() - (min(bunch_db_collected_seconds{job=\"bunch-db\"}) or vector(0)) < bool 120))",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-postgres",
+          "title": "BUNCH · PostgreSQL 내부 상태 조회 실패",
+          "condition": "B",
+          "for": "1m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "PostgreSQL 내부 상태 조회 실패",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "302"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "critical",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "1 - min(bunch_db_postgres_up{job=\"bunch-db\"})",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-redis",
+          "title": "BUNCH · Redis 내부 상태 조회 실패",
+          "condition": "B",
+          "for": "1m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "Redis 내부 상태 조회 실패",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "303"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "critical",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "1 - min(bunch_db_redis_up{job=\"bunch-db\"})",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-backup",
+          "title": "BUNCH · PostgreSQL 백업 실행 또는 무결성 검사 실패",
+          "condition": "B",
+          "for": "0s",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "PostgreSQL 백업 실행 또는 무결성 검사 실패",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "304"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "critical",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "min(bunch_db_backup_failed{job=\"bunch-db\"})",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-timer",
+          "title": "BUNCH · PostgreSQL 백업 타이머 중단",
+          "condition": "B",
+          "for": "1m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "PostgreSQL 백업 타이머 중단",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "305"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "critical",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "1 - min(bunch_db_backup_timer_active{job=\"bunch-db\"})",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-late",
+          "title": "BUNCH · PostgreSQL 정상 백업 26시간 초과",
+          "condition": "B",
+          "for": "1m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "PostgreSQL 정상 백업 26시간 초과",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "306"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "critical",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "time() - min(bunch_db_backup_last_success_seconds{job=\"bunch-db\"}) > bool 93600",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-cpu",
+          "title": "BUNCH · DB CPU 90% 초과",
+          "condition": "B",
+          "for": "5m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "DB CPU 90% 초과",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "308"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "warning",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "min(bunch_db_cpu_percent{job=\"bunch-db\"}) > bool 90",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-memory",
+          "title": "BUNCH · DB 메모리 90% 초과",
+          "condition": "B",
+          "for": "5m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "DB 메모리 90% 초과",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "309"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "warning",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "min(bunch_db_memory_percent{job=\"bunch-db\"}) > bool 90",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-disk",
+          "title": "BUNCH · DB 디스크 85% 초과",
+          "condition": "B",
+          "for": "5m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "DB 디스크 85% 초과",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "310"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "warning",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "min(bunch_db_disk_percent{job=\"bunch-db\"}) > bool 85",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "uid": "bunch-db-connections",
+          "title": "BUNCH · DB PostgreSQL 연결 85% 초과",
+          "condition": "B",
+          "for": "5m",
+          "noDataState": "KeepLast",
+          "execErrState": "KeepLast",
+          "isPaused": false,
+          "annotations": {
+            "summary": "DB PostgreSQL 연결 85% 초과",
+            "__dashboardUid__": "bunch",
+            "__panelId__": "311"
+          },
+          "labels": {
+            "service": "bunch",
+            "environment": "${MONITORING_ENVIRONMENT}",
+            "severity": "warning",
+            "monitoring_kind": "database"
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 60,
+                "to": 0
+              },
+              "datasourceUid": "prometheus",
+              "model": {
+                "refId": "A",
+                "expr": "100 * min(bunch_db_connections{job=\"bunch-db\"}) / min(bunch_db_max_connections{job=\"bunch-db\"}) > bool 85",
+                "instant": true,
+                "range": false,
+                "queryType": "instant",
+                "intervalMs": 1000,
+                "maxDataPoints": 43200,
+                "datasource": {
+                  "type": "prometheus",
+                  "uid": "prometheus"
+                }
+              }
+            },
+            {
+              "refId": "B",
+              "relativeTimeRange": {
+                "from": 0,
+                "to": 0
+              },
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "threshold",
+                "expression": "A",
+                "datasource": {
+                  "type": "__expr__",
+                  "uid": "__expr__"
+                },
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    },
+                    "operator": {
+                      "type": "and"
+                    },
+                    "query": {
+                      "params": [
+                        "B"
+                      ]
+                    },
+                    "reducer": {
+                      "type": "last",
+                      "params": []
+                    },
+                    "type": "query"
+                  }
+                ]
+              }
+            }
+          ]
         }
       ]
     }

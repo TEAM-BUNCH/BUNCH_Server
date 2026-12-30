@@ -47,7 +47,6 @@ class AuthService(
 
         val member = registry.findOrCreate(provider, identity.subject)
         member.requireActive()
-        suspensions.requireNotSuspended(member.id)
 
         val sessionId = UUID.randomUUID().toString()
         val pair = tokenProvider.generateToken(member.id, member.role.name, sessionId)
@@ -70,6 +69,7 @@ class AuthService(
         if (!active) throw BusinessException(ErrorCode.UNAUTHORIZED)
         members.findById(userId).orElse(null)?.requireActive()
             ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        suspensions.requireNotSuspended(userId)
 
         val token = tokenProvider.createWsToken(userId, sid)
         return AuthResponses.WsTokenResponse(token, tokenProvider.parseClaims(token).expiration.toInstant())
@@ -102,8 +102,8 @@ class AuthService(
             refreshTokens.delete(sessionId, userId)
             throw exception
         }
-        // A suspension keeps the session and the token as they are, to be used again afterwards.
-        suspensions.requireNotSuspended(member.id)
+        // Suspended members keep and rotate their normal session for suspension inquiry, logout, and withdrawal.
+        // JwtAuthenticationFilter refuses all other routes with 403 USER_008.
         val pair = tokenProvider.generateToken(member.id, member.role.name, sessionId)
         if (
             !refreshTokens.compareAndRotate(

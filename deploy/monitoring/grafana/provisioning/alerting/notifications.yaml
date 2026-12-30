@@ -51,10 +51,11 @@ templates:
       조건: 요청 종료 로그의 status=5xx가 1건 이상
       {{ else if eq .Labels.monitoring_kind "appdown" }}수집 중단 값: {{ index .Values "A" }} (1=중단, 0=정상)
       조건: 앱 수집 실패 또는 대상 소실이 1분 지속
+      {{ else if eq .Labels.monitoring_kind "database" }}확인 위치: BUNCH Overview → DB 서버
       {{ else }}관측 오류: 데이터 소스 상태를 확인하세요.
       {{ end }}
       발생: {{ .StartsAt | tz "Asia/Seoul" | date "2006-01-02 15:04:05 MST" }}
       {{ if eq .Status "resolved" }}복구: {{ .EndsAt | tz "Asia/Seoul" | date "2006-01-02 15:04:05 MST" }}{{ end }}
       {{ end }}
-      대시보드: {{ reReplaceAll "/+$" "" .ExternalURL }}/d/bunch/bunch?orgId=1
+      대시보드: {{ reReplaceAll "/+$" "" .ExternalURL }}/d/bunch/bunch-overview?orgId=1
       {{ end }}

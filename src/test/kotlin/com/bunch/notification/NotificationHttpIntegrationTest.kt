@@ -368,6 +368,49 @@ class NotificationHttpIntegrationTest : BunchIntegrationSupport() {
         }
     }
 
+    @Test
+    fun `opening a draft that has been published since says where it went and who published it`() {
+        val owner = sessionFor(member())
+        val bunchId = create(owner.memberId).id
+        val bundle = bundles.saveAndFlush(
+            Bundle(
+                bunchId = bunchId,
+                createdBy = owner.memberId,
+                status = BundleStatus.PUBLISHED,
+                publishedBy = owner.memberId,
+                publishedAt = now,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+        val notification = saveNotification(
+            owner.memberId,
+            bunchId,
+            NotificationType.DRAFT_PARTICIPANT_ADDED,
+            NotificationTarget(NotificationTargetKind.DRAFT, bunchId, bundle.id)
+        )
+
+        val opened = openRequest(owner, bunchId, notification.id).expectSuccessEnvelope().andReturn().data()
+
+        assertThat(opened.path("available").asBoolean()).isTrue()
+        assertThat(opened.path("target").path("kind").asText()).isEqualTo(NotificationTargetKind.DRAFT.name)
+        assertThat(opened.path("publishedDraft").path("bundleId").asLong()).isEqualTo(bundle.id)
+        assertThat(opened.path("publishedDraft").path("publisherNickname").asText())
+            .isEqualTo(members.findById(owner.memberId).orElseThrow().nickname)
+
+        // Clients that only parse target re-read the snapshot before showing the draft editor.
+        val target = opened.path("target")
+        val snapshot = mvc.perform(
+            get(
+                "/api/v1/bunches/{bunchId}/bundles/{bundleId}",
+                target.path("bunchId").asLong(),
+                target.path("bundleId").asLong()
+            ).header(HttpHeaders.AUTHORIZATION, bearer(owner))
+        ).expectSuccessEnvelope().andReturn().data()
+        assertThat(snapshot.path("status").asText()).isEqualTo("PUBLISHED")
+        assertThat(snapshot.path("publisherNickname")).isEqualTo(opened.path("publishedDraft").path("publisherNickname"))
+    }
+
     private fun producerFixture(): ProducerFixture {
         val owner = sessionFor(member())
         val joinedMemberId = member()

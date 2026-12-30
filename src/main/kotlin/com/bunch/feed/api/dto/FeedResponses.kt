@@ -26,7 +26,9 @@ sealed interface FeedItem {
 
 data class FeedBundleItem(
     val segment: FeedSegment,
-    val bundle: FeedBundleCard
+    val bundle: FeedBundleCard,
+    /** True for a bundle the member's own bunch just published, shown once at the top (6.1.1 logic 7). */
+    val justUploaded: Boolean = false
 ) : FeedItem {
     override val type: String = "BUNDLE"
 }

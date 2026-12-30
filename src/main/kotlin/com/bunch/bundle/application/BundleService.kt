@@ -27,6 +27,7 @@ import com.bunch.bundle.domain.BundleParticipant
 import com.bunch.bundle.domain.BundleParticipantRepository
 import com.bunch.bundle.domain.BundlePhotoCapacityMode
 import com.bunch.bundle.domain.BundlePhotoRepository
+import com.bunch.bundle.domain.BundlePublishPreparationRepository
 import com.bunch.bundle.domain.BundleRepository
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.bundle.domain.BundleText
@@ -73,6 +74,7 @@ class BundleService(
     private val suspensionGuard: BunchSuspensionGuard,
     private val queryService: BundleQueryService,
     private val publishService: BundlePublishService,
+    private val publishPreparations: BundlePublishPreparationRepository,
     private val profanityEvaluator: BundleProfanityEvaluator,
     private val snapshots: BundleSnapshotMapper,
     private val mutations: BundleMutationSupport,
@@ -495,6 +497,9 @@ class BundleService(
         return snapshots.snapshot(bundle, actor.memberId)
     }
 
+    fun validatePublish(actor: BundleActor, bunchId: Long, id: Long, key: UUID, request: PublishBundleRequest) =
+        publishService.validatePublish(actor, bunchId, id, key, request)
+
     fun publish(actor: BundleActor, bunchId: Long, id: Long, key: UUID, request: PublishBundleRequest): BundleSnapshot =
         publishService.publish(actor, bunchId, id, key, request)
 
@@ -592,6 +597,7 @@ class BundleService(
 
     private fun removeParticipation(bundle: Bundle, memberId: Long, requestId: String, actorId: Long) {
         val row = participants.findByBundleIdAndMemberId(bundle.id, memberId) ?: return
+        publishPreparations.invalidateParticipantSnapshots(bundle.id, memberId)
         val dictionary = profanity.current()
         pushJobs.cancelCommentReminderForMember(bundle.id, memberId)
         participants.delete(row)

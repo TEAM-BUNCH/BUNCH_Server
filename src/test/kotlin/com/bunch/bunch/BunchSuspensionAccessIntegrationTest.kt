@@ -1,7 +1,11 @@
 package com.bunch.bunch
 
 import com.bunch.bunch.domain.Visibility
+import com.bunch.bunch.api.dto.BunchDeletionRequest
 import com.bunch.bunch.api.dto.BunchMembershipExitRequest
+import com.bunch.bunch.api.dto.InvitationRequest
+import com.bunch.bunch.api.dto.OwnerTransferRequest
+import com.bunch.bunch.application.BunchDeletionService
 import com.bunch.bunch.application.BunchListService
 import com.bunch.bundle.domain.Bundle
 import com.bunch.bundle.domain.BundleRepository
@@ -94,8 +98,12 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         send(scene.mate, HttpMethod.POST, "/api/v1/bunches/${scene.bunch}/invitations")
             .refused(ErrorCode.BUNCH_SUSPENDED)
             .andExpect(jsonPath("$.error.detail.permanent").value(true))
-        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.bunch}/last-used")
-            .refused(ErrorCode.BUNCH_SUSPENDED)
+        // Switching to it stays open for the tap on the suspension push (5.12.2); the rest stays closed.
+        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.bunch}/last-used").andExpect(status().isOk)
+        used.forEach { read(scene.mate, it).refused(ErrorCode.BUNCH_SUSPENDED) }
+        listOf(HttpMethod.PUT, HttpMethod.DELETE).forEach {
+            send(scene.mate, it, "/api/v1/feed/advertisements/1/like").refused(ErrorCode.BUNCH_SUSPENDED)
+        }
 
         release(scene.bunch)
         used.forEach { read(scene.mate, it).andExpect(status().isOk) }
@@ -133,6 +141,19 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
             "/api/v1/bunches/${scene.bunch}/leave",
             BunchMembershipExitRequest((mine["id"] as Number).toLong(), (mine["version"] as Number).toLong())
         ).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `a bunch deleted while suspended is answered as deleted`() {
+        val scene = scene()
+        val path = "/api/v1/bunches/${scene.outsiderBunch}/home"
+        suspend(scene.outsiderBunch)
+        read(scene.owner, path).refused(ErrorCode.BUNCH_PROFILE_SUSPENDED)
+
+        jdbc.update("DELETE FROM bunch_memberships WHERE bunch_id = ?", scene.outsiderBunch)
+        jdbc.update("DELETE FROM bunches WHERE id = ?", scene.outsiderBunch)
+
+        read(scene.owner, path).refused(ErrorCode.BUNCH_DELETED)
     }
 
     @Test
@@ -184,6 +205,133 @@ class BunchSuspensionAccessIntegrationTest : BunchIntegrationSupport() {
         send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.own}/last-used").andExpect(status().isOk)
         send(scene.mate, HttpMethod.PUT, like).andExpect(status().isOk)
     }
+
+    @Test
+    fun `recent searches are not kept or removed in the name of a suspended current bunch`() {
+        val scene = scene()
+        val kept = "/api/v1/bunches/recent-searches/${scene.outsiderBunch}"
+        val all = "/api/v1/bunches/recent-searches"
+        bunches.updateLastUsed(scene.mate, scene.bunch)
+        send(scene.mate, HttpMethod.PUT, kept).andExpect(status().isOk)
+
+        suspend(scene.bunch)
+
+        send(scene.mate, HttpMethod.PUT, kept).refused(ErrorCode.BUNCH_SUSPENDED)
+        send(scene.mate, HttpMethod.DELETE, kept).refused(ErrorCode.BUNCH_SUSPENDED)
+        send(scene.mate, HttpMethod.DELETE, all).refused(ErrorCode.BUNCH_SUSPENDED)
+        assertThat(count("bunch_recent_searches")).isEqualTo(1)
+
+        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.own}/last-used").andExpect(status().isOk)
+        send(scene.mate, HttpMethod.PUT, kept).andExpect(status().isOk)
+        send(scene.mate, HttpMethod.DELETE, all).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `the search screen is not answered or acted on for a suspended current bunch`() {
+        val scene = scene()
+        val reads = listOf("recent-searches", "recommendations", "search?query=B").map { "/api/v1/bunches/$it" }
+        bunches.updateLastUsed(scene.mate, scene.bunch)
+        reads.forEach { read(scene.mate, it).andExpect(status().isOk) }
+
+        suspend(scene.bunch)
+
+        reads.forEach { read(scene.mate, it).refused(ErrorCode.BUNCH_SUSPENDED) }
+        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.bunch}/following/${scene.outsiderBunch}")
+            .refused(ErrorCode.BUNCH_SUSPENDED)
+        assertThat(count("bunch_follows")).isZero()
+
+        send(scene.mate, HttpMethod.PUT, "/api/v1/bunches/${scene.own}/last-used").andExpect(status().isOk)
+        reads.forEach { read(scene.mate, it).andExpect(status().isOk) }
+    }
+
+    @Test
+    fun `a member without a bunch still uses the search screen`() {
+        val loner = member()
+
+        listOf("recent-searches", "recommendations", "search?query=B")
+            .forEach { read(loner, "/api/v1/bunches/$it").andExpect(status().isOk) }
+    }
+
+    @Test
+    fun `a suspended bunch with other members is not deleted`() {
+        val scene = scene()
+        suspend(scene.bunch)
+
+        send(scene.owner, HttpMethod.POST, "/api/v1/bunches/${scene.bunch}/deletion", deletion(scene))
+            .refused(ErrorCode.BUNCH_SUSPENDED)
+
+        assertThat(count("bunches WHERE id = ${scene.bunch}")).isEqualTo(1)
+    }
+
+    @Test
+    fun `a main manager alone in a suspended bunch deletes it`() {
+        val scene = scene()
+        val mine = scene.copy(owner = scene.outsider, bunch = scene.outsiderBunch)
+        suspend(mine.bunch)
+
+        send(mine.owner, HttpMethod.POST, "/api/v1/bunches/${mine.bunch}/deletion", deletion(mine))
+            .andExpect(status().isOk)
+
+        assertThat(count("bunches WHERE id = ${mine.bunch}")).isZero()
+    }
+
+    @Test
+    fun `the main manager of a suspended bunch hands it over and leaves`() {
+        val scene = scene()
+        suspend(scene.bunch)
+
+        send(
+            scene.owner,
+            HttpMethod.POST,
+            "/api/v1/bunches/${scene.bunch}/owner-transfer",
+            OwnerTransferRequest(
+                membershipId(scene.bunch, scene.owner),
+                membershipVersion(scene.bunch),
+                membershipId(scene.bunch, scene.mate)
+            )
+        ).andExpect(status().isOk)
+        send(
+            scene.owner,
+            HttpMethod.POST,
+            "/api/v1/bunches/${scene.bunch}/leave",
+            BunchMembershipExitRequest(membershipId(scene.bunch, scene.owner), membershipVersion(scene.bunch))
+        ).andExpect(status().isOk)
+    }
+
+    @Test
+    fun `a member of a suspended current bunch creates a bunch and joins another`() {
+        val scene = scene()
+        val invitation = issue(scene.outsider, scene.outsiderBunch)
+        bunches.updateLastUsed(scene.mate, scene.bunch)
+        suspend(scene.bunch)
+
+        send(scene.mate, HttpMethod.POST, "/api/v1/bunches", request()).andExpect(status().isOk)
+        bunches.updateLastUsed(scene.mate, scene.bunch)
+        send(scene.mate, HttpMethod.POST, "/api/v1/invitations/join", InvitationRequest(invitation.url))
+            .andExpect(status().isOk)
+    }
+
+    private fun deletion(scene: Scene) = BunchDeletionRequest(
+        membershipId(scene.bunch, scene.owner),
+        membershipVersion(scene.bunch),
+        BunchDeletionService.DELETE_CONFIRMATION
+    )
+
+    private fun membershipId(
+        bunch: Long,
+        member: Long
+    ): Long = jdbc.queryForObject(
+        "SELECT id FROM bunch_memberships WHERE bunch_id = ? AND member_id = ? AND status = 'ACTIVE'",
+        Long::class.java,
+        bunch,
+        member
+    )!!
+
+    private fun membershipVersion(bunch: Long): Long = jdbc.queryForObject(
+        "SELECT membership_version FROM bunches WHERE id = ?",
+        Long::class.java,
+        bunch
+    )!!
 
     @Test
     fun `no draft of a suspended bunch is watched in real time`() {

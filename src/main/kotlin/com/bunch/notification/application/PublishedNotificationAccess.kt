@@ -35,6 +35,9 @@ class PublishedNotificationAccess(
     private fun visible(viewerBunchId: Long?, target: NotificationTarget): Boolean {
         val bundleId = target.bundleId ?: return false
         val bundle = repository.findVisibleBundle(viewerBunchId, bundleId) ?: return false
+        // The feed rule lets a bunch keep reading its own bundle after an administrator hid it.
+        // A notification is not that read: a hidden bundle is closed to its own bunch as well.
+        if (bundle.hiddenAt != null) return false
         val ownerBunchId = target.targetBunchId ?: target.bunchId
         if (bundle.bunchId != ownerBunchId) return false
         if (target.commentId != null) {

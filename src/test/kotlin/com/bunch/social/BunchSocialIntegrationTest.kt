@@ -1,5 +1,6 @@
 package com.bunch.social
 
+import com.bunch.bunch.api.dto.BunchHomeChangedEvent
 import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.social.domain.BunchFollowRepository
 import com.bunch.social.domain.BunchFollowStatus
@@ -21,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.dao.DataAccessException
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
@@ -30,7 +33,13 @@ import java.util.concurrent.TimeUnit
 
 @SpringBootTest
 @ActiveProfiles("test")
+@RecordApplicationEvents
 class BunchSocialIntegrationTest : BunchIntegrationSupport() {
+    @Autowired
+    private lateinit var events: ApplicationEvents
+
+    private fun changedHomes() = events.stream(BunchHomeChangedEvent::class.java).map { it.bunchId }.toList()
+
     @Autowired
     private lateinit var social: BunchSocialService
 
@@ -53,6 +62,7 @@ class BunchSocialIntegrationTest : BunchIntegrationSupport() {
 
         assertThat(first.followState).isEqualTo(FollowState.FOLLOWING)
         assertThat(replay).isEqualTo(first)
+        assertThat(changedHomes()).containsExactlyInAnyOrder(viewer, target)
         val stored = follows.findById(first.followId!!).orElseThrow()
         assertThat(stored.createdByMemberId).isEqualTo(actor)
         assertThat(stored.approvedByMemberId).isNull()
@@ -73,6 +83,7 @@ class BunchSocialIntegrationTest : BunchIntegrationSupport() {
 
         assertThat(pending.followState).isEqualTo(FollowState.REQUESTED)
         assertThat(social.requests(approver, target, 0, 20).items.single().id).isEqualTo(pending.followId)
+        assertThat(changedHomes()).isEmpty()
         val approved = social.decide(approver, target, pendingId, FollowDecision.APPROVE)
         assertThat(approved.applied).isTrue()
         assertThat(approved.state).isEqualTo(FollowDecisionState.APPROVED)
@@ -81,7 +92,10 @@ class BunchSocialIntegrationTest : BunchIntegrationSupport() {
         assertThat(lateRejection.state).isEqualTo(FollowDecisionState.APPROVED)
         assertThat(follows.findById(pendingId).orElseThrow().approvedByMemberId).isEqualTo(approver)
 
+        assertThat(changedHomes()).containsExactlyInAnyOrder(viewer, target)
+        events.clear()
         val cancelled = social.cancel(actor, viewer, target, pendingId)
+        assertThat(changedHomes()).containsExactlyInAnyOrder(viewer, target)
         assertThat(cancelled.cancelled).isEqualTo(FollowState.FOLLOWING)
         assertThat(cancelled.followId).isNull()
     }
@@ -109,6 +123,25 @@ class BunchSocialIntegrationTest : BunchIntegrationSupport() {
         assertThat(social.cancel(actor, viewer, target, current.followId!!).cancelled).isEqualTo(FollowState.REQUESTED)
         val next = social.follow(actor, viewer, target)
         assertThat(next.followId).isNotIn(oldId, current.followId)
+        assertThat(changedHomes()).isEmpty()
+    }
+
+    @Test
+    fun `blocking updates both homes only when an approved follow is removed`() {
+        val actor = member()
+        val viewer = publicBunch(actor)
+        val targetActor = member()
+        val target = create(targetActor).id
+        val pendingTarget = create(member()).id
+        social.follow(targetActor, target, viewer)
+        social.follow(actor, viewer, pendingTarget)
+        events.clear()
+
+        social.block(actor, viewer, pendingTarget)
+        assertThat(changedHomes()).isEmpty()
+        social.block(actor, viewer, target)
+        social.block(actor, viewer, target)
+        assertThat(changedHomes()).containsExactlyInAnyOrder(viewer, target)
     }
 
     @Test

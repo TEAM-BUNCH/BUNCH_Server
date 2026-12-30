@@ -187,6 +187,24 @@ class MemberWithdrawalIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `a suspension for good is noted with the time of the withdrawal and one for a time is not`() {
+        val forGood = member()
+        val forTime = member()
+        val other = member()
+        suspend(forGood, "PERMANENT", null)
+        suspend(forTime, "DAYS_7", "now() + interval '3 days'")
+        suspend(other, "PERMANENT", null)
+        val before = Instant.now().minusSeconds(5)
+
+        withdrawals.withdraw(forGood)
+        withdrawals.withdraw(forTime)
+
+        assertThat(seenAt(forGood)).isAfter(before).isBeforeOrEqualTo(Instant.now())
+        assertThat(seenAt(forTime)).isNull()
+        assertThat(seenAt(other)).isNull()
+    }
+
+    @Test
     fun `a member and a co owner leave every bunch without handing anything over and nobody is told`() {
         val owner = member()
         val self = member()
@@ -357,6 +375,29 @@ class MemberWithdrawalIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `recent searches of the member in every bunch go and nobody else loses any`() {
+        val self = member()
+        val guest = member()
+        val bunch = create(guest)
+        join(self, issue(guest, bunch.id))
+        val own = create(self)
+        val target = create(guest)
+        // The account row stays as a soft delete, so a foreign key cascade never reaches these rows.
+        listOf(self to bunch.id, self to own.id, guest to bunch.id).forEach { (memberId, bunchId) ->
+            jdbc.update(
+                "INSERT INTO bunch_recent_searches (member_id, bunch_id, target_bunch_id, searched_at) " +
+                    "VALUES (?, ?, ?, now())",
+                memberId, bunchId, target.id
+            )
+        }
+
+        withdrawals.withdraw(self)
+
+        assertThat(count("bunch_recent_searches WHERE member_id = $self")).isZero()
+        assertThat(count("bunch_recent_searches WHERE member_id = $guest")).isEqualTo(1)
+    }
+
+    @Test
     fun `uploaded photos leave every photo box and shared ones lose only the member`() {
         val self = member()
         val guest = member()
@@ -487,6 +528,25 @@ class MemberWithdrawalIntegrationTest : BunchIntegrationSupport() {
         assertThat(failure.errorCode).isEqualTo(ErrorCode.UNAUTHORIZED)
         assertThat(status(self)).isEqualTo("WITHDRAWN")
     }
+
+    private fun suspend(
+        memberId: Long,
+        period: String,
+        endsAt: String?
+    ) {
+        jdbc.update(
+            "INSERT INTO member_suspensions (member_id, period, started_at, ends_at) " +
+                "VALUES (?, ?, now() - interval '1 day', ${endsAt ?: "NULL"})",
+            memberId,
+            period
+        )
+    }
+
+    private fun seenAt(memberId: Long): Instant? = jdbc.queryForObject(
+        "SELECT withdrawn_seen_at FROM member_suspensions WHERE member_id = ?",
+        java.sql.Timestamp::class.java,
+        memberId
+    )?.toInstant()
 
     private fun status(memberId: Long): String =
         jdbc.queryForObject("SELECT account_status FROM members WHERE id = ?", String::class.java, memberId)!!

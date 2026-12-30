@@ -1,5 +1,6 @@
 package com.bunch.feed.api.dto
 
+import com.bunch.feed.domain.AdvertisementPick
 import com.bunch.place.domain.PlaceDetails
 
 data class AdvertisementResponse(
@@ -14,7 +15,15 @@ data class AdvertisementResponse(
     val place: PlaceDetails,
     val pinned: Boolean,
     val pinId: Long?,
-    val canPin: Boolean
+    val canPin: Boolean,
+    val likeCount: Long,
+    val likedByCurrentBunch: Boolean
+)
+
+data class AdvertisementLikeResponse(
+    val advertisementId: Long,
+    val likeCount: Long,
+    val likedByCurrentBunch: Boolean
 )
 
 data class AdvertisementPlacement(
@@ -24,5 +33,7 @@ data class AdvertisementPlacement(
 
 data class AdvertisementBatchResponse(
     val placements: List<AdvertisementPlacement>,
-    val lastAdId: Long?
+    val lastAdId: Long?,
+    /** What was chosen, already remembered as shown; the feed keeps the ids in its cursor. */
+    val picks: List<AdvertisementPick> = emptyList()
 )

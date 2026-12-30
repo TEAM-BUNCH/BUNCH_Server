@@ -3,13 +3,21 @@ package com.bunch.bundle.infra.websocket
 object BundleRealtimeDestinations {
     const val TOPIC_PREFIX = "/topic"
     const val USER_PREFIX = "/user"
+    const val NOTIFICATIONS = "/queue/notifications"
+    const val NOTIFICATION_QUEUE = "$USER_PREFIX$NOTIFICATIONS"
     const val ACTIVITY_QUEUE = "/user/queue/bundle-activity"
 
+    private val bunchPattern = Regex("^/topic/bunches/([1-9][0-9]*)$")
     private val topicPattern = Regex("^/topic/bunches/([1-9][0-9]*)/bundles/([1-9][0-9]*)$")
     private val commandPattern = Regex(
         "^/app/bunches/([1-9][0-9]*)/bundles/([1-9][0-9]*)/" +
             "(activity|presence)$"
     )
+
+    fun bunchTopic(bunchId: Long) = "$TOPIC_PREFIX/bunches/$bunchId"
+
+    fun parseBunchTopic(destination: String): Long? =
+        bunchPattern.matchEntire(destination)?.groupValues?.get(1)?.toLongOrNull()
 
     fun topic(bunchId: Long, bundleId: Long): String =
         "$TOPIC_PREFIX/bunches/$bunchId/bundles/$bundleId"
@@ -41,7 +49,7 @@ object BundleRealtimeDestinations {
     }
 
     fun isPrivateSubscription(destination: String?): Boolean =
-        destination == ACTIVITY_QUEUE
+        destination == ACTIVITY_QUEUE || destination == NOTIFICATION_QUEUE
 
     fun isPrivateDelivery(destination: String?, rawDestination: String): Boolean {
         if (destination == null) return false

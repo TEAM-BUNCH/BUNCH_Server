@@ -73,6 +73,14 @@ data class BunchRelationItem(
     val followedAt: Instant
 )
 
+data class BunchSearchItem(
+    val bunch: BunchSocialCard,
+    val introduction: String,
+    val followState: FollowState,
+    val followId: Long?,
+    val current: Boolean
+)
+
 data class BunchFollowRequestItem(val id: Long, val bunch: BunchSocialCard, val requestedAt: Instant)
 
 data class BunchBlockItem(val id: Long, val bunch: BunchSocialCard, val blockedAt: Instant)

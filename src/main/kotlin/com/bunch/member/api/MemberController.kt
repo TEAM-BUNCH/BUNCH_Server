@@ -5,6 +5,7 @@ import com.bunch.global.security.requireSessionId
 import com.bunch.member.api.dto.AdditionalInfoConsentRequest
 import com.bunch.member.api.dto.MemberProfileRequest
 import com.bunch.member.api.dto.MemberResponse
+import com.bunch.member.api.dto.MemberSuspensionResponse
 import com.bunch.member.api.dto.WithdrawalRequest
 import com.bunch.member.application.AdditionalInfoService
 import com.bunch.member.application.MemberProfileService
@@ -42,6 +43,14 @@ class MemberController(
         authentication: Authentication
     ) = ApiResponse.ok(
         members.get(memberId.toLong(), authentication.requireSessionId())
+    )
+
+    @GetMapping("/me/suspension")
+    fun suspension(
+        @AuthenticationPrincipal memberId: String,
+        authentication: Authentication
+    ): ApiResponse<MemberSuspensionResponse?> = ApiResponse.ok(
+        members.getSuspension(memberId.toLong(), authentication.requireSessionId())
     )
 
     @PutMapping("/me/profile", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])

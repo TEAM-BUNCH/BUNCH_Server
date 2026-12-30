@@ -404,7 +404,7 @@ class FeedIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `six bundle ad cadence continues across page and section boundaries and skips a repeated singleton`() {
+    fun `four bundle ad cadence continues across pages and never puts a place in one feed twice`() {
         val user = member()
         val current = publicBunch(user)
         val owner = member()
@@ -415,20 +415,17 @@ class FeedIntegrationTest : BunchIntegrationSupport() {
         repeat(8) { published(target, owner) }
         val ad = advertisement()
         val first = feed.get(user, 4)
-        assertThat(first.items.filterIsInstance<FeedAdvertisementItem>()).isEmpty()
+        assertThat(first.items.map { it.type })
+            .containsExactly("BUNDLE", "BUNDLE", "BUNDLE", "BUNDLE", "ADVERTISEMENT")
+        assertThat(first.items.filterIsInstance<FeedAdvertisementItem>().single().advertisement.id).isEqualTo(ad)
         val second = feed.get(user, 4, first.nextCursor)
         assertThat(second.items.map { it.type })
-            .containsExactly("BUNDLE", "FOLLOWING_CAUGHT_UP", "BUNDLE", "ADVERTISEMENT", "BUNDLE", "BUNDLE")
-        assertThat(second.items.filterIsInstance<FeedAdvertisementItem>().single().advertisement.id).isEqualTo(ad)
-        val third = feed.get(user, 5, second.nextCursor)
-        assertThat(third.bundleCount).isEqualTo(5)
-        assertThat(third.items.filterIsInstance<FeedAdvertisementItem>()).isEmpty()
-        assertThat(third.endReached).isTrue()
+            .containsExactly("BUNDLE", "FOLLOWING_CAUGHT_UP", "BUNDLE", "BUNDLE", "BUNDLE")
         val alternative = advertisement()
-        val replay = feed.get(user, 5, second.nextCursor)
-        assertThat(replay.bundleIds()).containsExactlyElementsOf(third.bundleIds())
+        val replay = feed.get(user, 4, first.nextCursor)
+        assertThat(replay.bundleIds()).containsExactlyElementsOf(second.bundleIds())
         assertThat(replay.items.filterIsInstance<FeedAdvertisementItem>().single().advertisement.id).isEqualTo(alternative)
-        assertThat(replay.bundleCount).isEqualTo(5)
+        assertThat(replay.bundleCount).isEqualTo(4)
     }
 
     @Test
@@ -438,35 +435,33 @@ class FeedIntegrationTest : BunchIntegrationSupport() {
         repeat(13) { published(target, owner) }
         val visitor = member()
         val firstAd = advertisement()
-        val first = feed.get(visitor, 5)
-        val page = feed.get(visitor, 6, first.nextCursor)
+        val first = feed.get(visitor, 3)
+        val page = feed.get(visitor, 4, first.nextCursor)
         assertThat(page.items.filterIsInstance<FeedAdvertisementItem>().single().advertisement.id).isEqualTo(firstAd)
         advertisements.hide(visitor, firstAd)
         val replacement = advertisement()
-        val replay = feed.get(visitor, 6, first.nextCursor)
+        val replay = feed.get(visitor, 4, first.nextCursor)
         assertThat(replay.bundleIds()).containsExactlyElementsOf(page.bundleIds())
         assertThat(replay.items.filterIsInstance<FeedAdvertisementItem>().single().advertisement.id).isEqualTo(replacement)
         assertThat(replay.items.filterIsInstance<FeedAdvertisementItem>().single().advertisement.canPin).isFalse()
     }
 
     @Test
-    fun `fifty bundle page places eight real ads without counting them in size`() {
+    fun `fifty bundle page places each real ad once without counting them in size`() {
         val owner = member()
         val target = publicBunch(owner)
         repeat(50) { published(target, owner) }
         val eligible = setOf(advertisement(), advertisement())
         val page = feed.get(member(), 50)
         assertThat(page.bundleCount).isEqualTo(50)
-        assertThat(page.items).hasSize(58)
+        assertThat(page.items).hasSize(52)
         val ads = page.items.filterIsInstance<FeedAdvertisementItem>()
-        assertThat(ads).hasSize(8)
-        assertThat(ads.map { it.advertisement.id }).allMatch { it in eligible }
-        assertThat(ads.map { it.advertisement.id }.zipWithNext()).allMatch { it.first != it.second }
+        assertThat(ads.map { it.advertisement.id }).containsExactlyInAnyOrderElementsOf(eligible)
         var bundleCount = 0
         page.items.forEach { item ->
             when (item) {
                 is FeedBundleItem -> bundleCount++
-                is FeedAdvertisementItem -> assertThat(bundleCount % 6).isZero()
+                is FeedAdvertisementItem -> assertThat(bundleCount % 4).isZero()
                 else -> error("No following marker in a public-only feed")
             }
         }
