@@ -16,6 +16,7 @@ import com.bunch.place.domain.PlaceDetails
 object AdminSpotInput {
     private const val MAX_NAME = 15
     private const val MAX_INTRODUCTION = 20
+    private const val MAX_DESCRIPTION = 100
     private const val MAX_TAGS = 4
     private const val MAX_TAG = 10
     private const val MAX_LOCATION_GUIDE = 25
@@ -28,6 +29,7 @@ object AdminSpotInput {
         val content = SpotContent(
             name = text(request.name, MAX_NAME, "name"),
             introduction = text(request.introduction, MAX_INTRODUCTION, "introduction"),
+            description = text(request.description, MAX_DESCRIPTION, "description", trim = false),
             tags = tags(request.tags),
             locationGuide = text(request.locationGuide, MAX_LOCATION_GUIDE, "locationGuide"),
             externalLink = externalLink(request.externalLink),
@@ -48,6 +50,7 @@ object AdminSpotInput {
     fun isBlank(content: SpotContent): Boolean = content.tags.isEmpty() && listOf(
         content.name,
         content.introduction,
+        content.description,
         content.locationGuide,
         content.externalLink,
         content.place,
@@ -71,11 +74,12 @@ object AdminSpotInput {
     private fun text(
         value: String?,
         maximum: Int,
-        field: String
+        field: String,
+        trim: Boolean = true
     ): String? {
-        val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if ('\u0000' in trimmed || grapheme.findAll(trimmed).take(maximum + 1).count() > maximum) reject(field)
-        return trimmed
+        val text = (if (trim) value?.trim() else value) ?: return null
+        if ('\u0000' in text || grapheme.findAll(text).take(maximum + 1).count() > maximum) reject(field)
+        return text.takeIf { it.isNotBlank() }
     }
 
     private fun tags(values: List<String>): List<String> {

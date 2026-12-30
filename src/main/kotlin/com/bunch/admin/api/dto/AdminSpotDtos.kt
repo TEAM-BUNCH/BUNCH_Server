@@ -27,7 +27,9 @@ data class AdminSpotRequest(
     val startDate: LocalDate? = null,
     val endDate: LocalDate? = null,
     /** The photo that was saved is taken away and no other is sent. */
-    val removePhoto: Boolean = false
+    val removePhoto: Boolean = false,
+    val description: String? = null,
+    val photoOrder: List<String>? = null
 )
 
 data class AdminSpotResponse(
@@ -47,7 +49,10 @@ data class AdminSpotResponse(
     /** What was edited, the latest first (admin specification 9.4.13). A draft has none. */
     val changes: List<AdminSpotChange>,
     /** Null for a draft and for a spot that is still to come. */
-    val performance: AdminSpotPerformance?
+    val performance: AdminSpotPerformance?,
+    val description: String?,
+    val photoUrls: List<String>,
+    val photoIds: List<String>
 )
 
 /**

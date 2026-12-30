@@ -65,6 +65,9 @@ pinned, pinId, canPin, likeCount, likedByCurrentBunch}`, place는 `{provider, ex
 공통 JWT 인증과 `success / data / error`를 사용한다.
 
 - `GET /api/v1/feed/advertisements/{advertisementId}`: 현재 노출 가능한 단일 광고.
+  피드 카드의 기존 필드에 단건 조회만 `photoUrls: string[]`와 `description: string | null`을 추가한다(#358, 6.1.8).
+  사진은 어드민 저장 순서로 1~4장이며 첫 URL은 `photoUrl`과 같다. 상세 소개는 줄바꿈을 유지하며 없으면 null이다.
+  기존 광고도 대표 사진 한 장을 배열에 담는다. 한 줄 소개 `introduction`은 별도다.
 - `PUT /api/v1/feed/advertisements/{advertisementId}/hide`: 본문 없이 개인 영구 숨김.
   회원→광고 행 순서로 잠그며 번치 잠금은 필요 없다.
   해제 API가 없고 중복·동시 호출도 200/data=null이다. 비활성 광고도 숨길 수 있다.

@@ -656,7 +656,10 @@ class AdvertisementIntegrationTest : BunchIntegrationSupport() {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.place.name").value("여의도"))
             .andReturn()
-        val placeJson = mapper.readTree(readResult.response.contentAsString).path("data").path("place")
+        val detail = mapper.readTree(readResult.response.contentAsString).path("data")
+        assertThat(detail["photoUrls"].toList()).containsExactly(detail["photoUrl"])
+        assertThat(detail["description"].isNull).isTrue()
+        val placeJson = detail.path("place")
         assertThat(placeJson.has("address")).isTrue()
         assertThat(placeJson.path("address").isNull).isTrue()
 
