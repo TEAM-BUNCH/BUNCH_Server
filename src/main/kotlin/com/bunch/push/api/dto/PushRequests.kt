@@ -10,9 +10,9 @@ data class PushDeviceRegistrationRequest(
     val authorizationStatus: PushAuthorizationStatus
 )
 
-data class AndroidPushDeviceRequest(
-    val provider: String,
-    val deviceToken: String,
+data class FcmDeviceRequest(
+    val platform: String,
+    val fid: String,
     val environment: PushDeviceEnvironment,
     val authorizationStatus: PushAuthorizationStatus
 )

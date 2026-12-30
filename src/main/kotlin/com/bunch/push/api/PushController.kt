@@ -4,7 +4,7 @@ import com.bunch.global.common.ApiResponse
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.security.requireSessionId
-import com.bunch.push.api.dto.AndroidPushDeviceRequest
+import com.bunch.push.api.dto.FcmDeviceRequest
 import com.bunch.push.api.dto.PushDeviceRegistrationRequest
 import com.bunch.push.api.dto.PushPreferencePatchRequest
 import com.bunch.push.application.PushDeviceService
@@ -33,13 +33,13 @@ class PushController(
         @RequestBody request: PushDeviceRegistrationRequest
     ) = ApiResponse.ok(devices.register(memberId(authentication), sessionId(authentication), installationId, request))
 
-    @PutMapping("/push-devices/{installationId}/android")
-    fun registerAndroid(
+    @PutMapping("/push-devices/{installationId}/fcm")
+    fun registerFcm(
         authentication: Authentication,
         @PathVariable installationId: UUID,
-        @RequestBody request: AndroidPushDeviceRequest
+        @RequestBody request: FcmDeviceRequest
     ) = ApiResponse.ok(
-        devices.registerAndroid(memberId(authentication), sessionId(authentication), installationId, request)
+        devices.registerFcm(memberId(authentication), sessionId(authentication), installationId, request)
     )
 
     @DeleteMapping("/push-devices/{installationId}")

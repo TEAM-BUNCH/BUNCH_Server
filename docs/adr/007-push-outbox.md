@@ -52,17 +52,18 @@ APNs가 접수한 뒤 서버가 응답을 기록하지 못하면 같은 작업�
 
 발송 채널이 늘어나면 기기 귀속과 취소 조건, 성공 응답의 의미가 같은지 먼저 확인한다. 이 기준이 다르면 공통 재시도 규칙을 적용해도 되는지 재검토한다.
 
-## Android 확장 (#360)
+## 신규 앱의 발송 경로 통일 (#360)
 
-같은 기기 귀속·취소·만료·접수 기준을 적용한다. V81은 기기에서 APNs와 Android 등록 방식 두 가지를 구분한다.
-`topic`에는 iOS 앱 topic 또는 서버가 지정한 Firebase 프로젝트 ID가 들어간다.
-[Firebase 전환 지침](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)에 따라
-신규 FID와 Expo의 기존 토큰을 명시적으로 구분해 전송하되 같은 값은 FCM 안에서 하나의 기기에만 귀속시킨다.
+신규 iOS·Android의 서버 발송 경로는 FCM HTTP v1 하나다. [RNFirebase Messaging](https://rnfirebase.io/messaging/usage)이
+[등록 콜백 기반 FID](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)를 지원하므로
+등록 토큰 폴백은 두지 않는다. 기존 배포 iOS 앱의 직접 APNs는 설치별 전환이 끝날 때까지 유지한다.
+V82의 FCM_IOS와 FCM_ANDROID는 표시 형식과 만료 헤더를 구분한다. 환경·프로젝트가 같으면 같은 FID는
+플랫폼과 무관하게 한 기기에만 귀속된다. topic은 기존 APNs 앱 topic 또는 서버 지정 프로젝트 ID다.
 
-기존 JDK HTTP와 JWT로 HTTP v1을 호출한다. 별도 SDK와 큐를 추가하지 않는다.
-저장 payload를 유지하면 댓글 가림과 활동 합산이 두 플랫폼에 함께 적용된다.
-발송 직전에만 Android 형식으로 바꾸며 FCM 호출은 별도 실행해 APNs 스케줄러를 점유하지 않는다.
-구버전은 기기 종류를 구분하지 못하므로 [활성화·롤백 조건](../operations/environments.md#android-fcm-활성화와-롤백-360)을 따른다.
+기존 JDK HTTP와 JWT, 기기 귀속·취소·만료·접수 규칙을 재사용한다. 저장 payload를 유지해 댓글 가림과
+활동 합산이 양쪽에 반영된다. 발송 직전에만 형식을 바꾸며 FCM 지연이 직접 APNs 폴링을 막지 않도록 분리한다.
+한 설치에서 두 경로로 동시에 보내지 않는다. 전환 전후로 이미 접수된 알림의 도착 순서는 보장할 수 없다.
+[활성화·롤백과 호환 경로 제거 조건](../operations/environments.md#공통-fcm-활성화와-롤백-360)을 따른다.
 
 ## 근거
 

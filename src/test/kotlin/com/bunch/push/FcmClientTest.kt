@@ -10,6 +10,7 @@ import com.bunch.push.infra.FcmClient
 import com.bunch.push.infra.PushAttempt
 import com.bunch.push.infra.PushFcmSettings
 import com.bunch.push.infra.PushResponse
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -31,8 +32,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 class FcmClientTest {
     @Test
-    fun `exchanges service account JWT and sends token payload with string data`() = fixture { f ->
-        val attempt = f.attempt(PushProvider.FCM_TOKEN, notificationId = 42)
+    fun `exchanges service account JWT and sends Android FID payload with string data`() = fixture { f ->
+        val attempt = f.attempt(PushProvider.FCM_ANDROID, notificationId = 42)
 
         val result = f.client.send(attempt, "registration-token")
 
@@ -59,8 +60,9 @@ class FcmClientTest {
         assertThat(send.headers["Authorization"]).containsExactly("Bearer oauth-token")
         assertThat(send.headers["Content-type"]).containsExactly("application/json")
         val message = f.mapper.readTree(send.body).path("message")
-        assertThat(message.path("token").asText()).isEqualTo("registration-token")
-        assertThat(message.has("fid")).isFalse()
+        assertThat(message.path("fid").asText()).isEqualTo("registration-token")
+        assertThat(message.has("token")).isFalse()
+        assertThat(message.has("apns")).isFalse()
         assertThat(message.path("notification").path("title").asText()).isEqualTo("제목")
         assertThat(message.path("notification").path("body").asText()).isEqualTo("내용")
         assertThat(message.path("android").path("ttl").asText()).isEqualTo("86400s")
@@ -70,6 +72,24 @@ class FcmClientTest {
         assertThat(message.path("data").path("notificationId").asText()).isEqualTo("42")
         assertThat(f.mapper.readTree(message.path("data").path("target").asText()).path("bunchId").asLong())
             .isEqualTo(7)
+    }
+
+    @Test
+    fun `iOS FID carries one alert original sound absolute expiry and string deep link data`() = fixture { f ->
+        val attempt = f.attempt(PushProvider.FCM_IOS, notificationId = 801)
+        assertThat(f.client.send(attempt, "cAbCdEfGhIjKlMnOpQrS01").status).isEqualTo(200)
+        val message = f.mapper.readTree(f.sendRequests.remove().body).path("message")
+        assertThat(message.has("android")).isFalse()
+        assertThat(message.has("notification")).isFalse()
+        assertThat(message.at("/apns/headers/apns-expiration").asText()).isEqualTo(attempt.expiresAt.epochSecond.toString())
+        assertThat(message.at("/apns/headers/apns-push-type").asText()).isEqualTo("alert")
+        val aps = message.at("/apns/payload/aps")
+        assertThat(aps).isEqualTo(f.mapper.valueToTree<JsonNode>(attempt.payload.aps))
+        assertThat(aps.has("badge")).isFalse()
+        assertThat(message.path("data").all { it.isTextual }).isTrue()
+        assertThat(message.at("/data/eventId").asText()).isEqualTo(attempt.jobId.toString())
+        assertThat(message.at("/data/notificationId").asText()).isEqualTo("801")
+        assertThat(f.mapper.readTree(message.at("/data/target").asText()).path("bunchId").asLong()).isEqualTo(7)
     }
 
     @Test
@@ -90,7 +110,7 @@ class FcmClientTest {
             """.trimIndent()
         )
 
-        val result = f.client.send(f.attempt(PushProvider.FCM_FID), "current-fid")
+        val result = f.client.send(f.attempt(PushProvider.FCM_IOS), "current-fid")
 
         assertThat(result.status).isEqualTo(404)
         assertThat(result.reason).isEqualTo("UNREGISTERED")
@@ -106,7 +126,7 @@ class FcmClientTest {
         f.sendBody.set("""{"error":{"status":"QUOTA_EXCEEDED","message":"secret"}}""")
         f.retryAfter.set("120")
 
-        val result = f.client.send(f.attempt(PushProvider.FCM_TOKEN), "registration-token")
+        val result = f.client.send(f.attempt(PushProvider.FCM_ANDROID), "registration-token")
 
         assertThat(result.status).isEqualTo(429)
         assertThat(result.reason).isEqualTo("TransientProviderFailure")
@@ -115,8 +135,8 @@ class FcmClientTest {
 
     @Test
     fun `rejects mismatched environment or project before making HTTP calls`() = fixture { f ->
-        val wrongEnvironment = f.attempt(PushProvider.FCM_TOKEN).copy(environment = PushDeviceEnvironment.PRODUCTION)
-        val wrongProject = f.attempt(PushProvider.FCM_TOKEN).copy(topic = "another-project")
+        val wrongEnvironment = f.attempt(PushProvider.FCM_ANDROID).copy(environment = PushDeviceEnvironment.PRODUCTION)
+        val wrongProject = f.attempt(PushProvider.FCM_ANDROID).copy(topic = "another-project")
 
         assertThat(f.client.send(wrongEnvironment, "registration-token"))
             .isEqualTo(PushResponse(400, "ProviderConfigurationFailure"))
@@ -128,7 +148,7 @@ class FcmClientTest {
 
     @Test
     fun `rejects invalid payload and sender without invalidating the device and reuses OAuth`() = fixture { f ->
-        val attempt = f.attempt(PushProvider.FCM_TOKEN)
+        val attempt = f.attempt(PushProvider.FCM_ANDROID)
         fun send(status: Int, code: String): PushResponse {
             f.sendStatus.set(status)
             f.sendBody.set(
@@ -148,7 +168,7 @@ class FcmClientTest {
 
     @Test
     fun `missing credentials expired jobs and OAuth errors never reach messaging`() = fixture { f ->
-        val attempt = f.attempt(PushProvider.FCM_TOKEN)
+        val attempt = f.attempt(PushProvider.FCM_ANDROID)
         val incomplete = PushFcmSettings("true", "SANDBOX", "test-project", "", "")
         assertThat(incomplete.configured()).isFalse()
         assertThat(f.client.send(attempt.copy(expiresAt = f.now), "expired").reason).isEqualTo("Expired")

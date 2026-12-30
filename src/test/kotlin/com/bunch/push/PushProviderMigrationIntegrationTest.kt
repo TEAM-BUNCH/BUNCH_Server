@@ -25,7 +25,7 @@ class PushProviderMigrationIntegrationTest @Autowired constructor(private val da
     private val jdbc = JdbcTemplate(dataSource)
 
     @Test
-    fun `V81 preserves legacy rows defaults old writes and enforces provider identity rules`() {
+    fun `V81 and V82 preserve legacy rows defaults old writes and enforces provider identity rules`() {
         val schema = "push_provider_" + UUID.randomUUID().toString().replace("-", "")
         try {
             assertThat(flyway(schema, "80").migrate().migrationsExecuted).isPositive()
@@ -68,8 +68,23 @@ class PushProviderMigrationIntegrationTest @Autowired constructor(private val da
 
             val migration = flyway(schema, "81")
             assertThat(migration.migrate().migrationsExecuted).isEqualTo(1)
-            migration.validate()
-            assertThat(migration.migrate().migrationsExecuted).isZero()
+            val providerInsert = """INSERT INTO $schema.push_devices
+                (installation_id, member_id, session_id, provider, environment, topic, token_ciphertext, token_hash,
+                 authorization_status, registered_at)
+                VALUES (?, ?, ?, ?, 'SANDBOX', 'com.bunch.push.test', ?, ?, 'AUTHORIZED', CURRENT_TIMESTAMP)"""
+            fun insert(provider: String, hash: String) = jdbc.update(
+                providerInsert, UUID.randomUUID(), memberId, UUID.randomUUID(), provider, byteArrayOf(5), hash
+            )
+            insert("FCM_FID", "e".repeat(64))
+            val upgrade = flyway(schema, "82")
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(1)
+            upgrade.validate()
+            assertThat(jdbc.queryForObject(
+                "SELECT provider FROM $schema.push_devices WHERE token_hash = ?", String::class.java, "e".repeat(64)
+            )).isEqualTo("FCM_ANDROID")
+            assertThatThrownBy { insert("FCM_TOKEN", "f".repeat(64)) }
+                .isInstanceOf(DataIntegrityViolationException::class.java)
+            assertThat(upgrade.migrate().migrationsExecuted).isZero()
             assertThat(device()).isEqualTo(beforeDevice)
             assertThat(job()).isEqualTo(beforeJob)
             assertThat(jdbc.queryForObject(
@@ -80,20 +95,13 @@ class PushProviderMigrationIntegrationTest @Autowired constructor(private val da
             assertThat(jdbc.queryForObject(
                 "SELECT provider FROM $schema.push_devices WHERE token_hash = ?", String::class.java, "b".repeat(64)
             )).isEqualTo("APNS")
-            val providerInsert = """INSERT INTO $schema.push_devices
-                (installation_id, member_id, session_id, provider, environment, topic, token_ciphertext, token_hash,
-                 authorization_status, registered_at)
-                VALUES (?, ?, ?, ?, 'SANDBOX', 'com.bunch.push.test', ?, ?, 'AUTHORIZED', CURRENT_TIMESTAMP)"""
-            fun insert(provider: String, hash: String) = jdbc.update(
-                providerInsert, UUID.randomUUID(), memberId, UUID.randomUUID(), provider, byteArrayOf(5), hash
-            )
-            insert("FCM_TOKEN", tokenHash)
-            assertThatThrownBy { insert("FCM_FID", tokenHash) }
+            insert("FCM_ANDROID", tokenHash)
+            assertThatThrownBy { insert("FCM_IOS", tokenHash) }
                 .isInstanceOf(DataIntegrityViolationException::class.java)
             assertThatThrownBy {
                 jdbc.update(oldInsert, UUID.randomUUID(), memberId, UUID.randomUUID(), byteArrayOf(7), tokenHash)
             }.isInstanceOf(DataIntegrityViolationException::class.java)
-            insert("FCM_FID", "c".repeat(64))
+            insert("FCM_IOS", "c".repeat(64))
             assertThatThrownBy { insert("INVALID", "d".repeat(64)) }
                 .isInstanceOf(DataIntegrityViolationException::class.java)
         } finally {

@@ -1,6 +1,6 @@
 package com.bunch.push.application
 
-import com.bunch.push.api.dto.AndroidPushDeviceRequest
+import com.bunch.push.api.dto.FcmDeviceRequest
 import com.bunch.push.domain.PushAuthorizationStatus
 import com.bunch.push.domain.PushProvider
 import com.bunch.push.infra.PushFcmSettings
@@ -45,27 +45,27 @@ class PushDeviceService(
     ): PushDeviceResponse = bind(memberId, sessionId, installationId, request, PushProvider.APNS)
 
     @Transactional
-    fun registerAndroid(
+    fun registerFcm(
         memberId: Long,
         sessionId: UUID,
         installationId: UUID,
-        request: AndroidPushDeviceRequest
+        request: FcmDeviceRequest
     ): PushDeviceResponse {
-        val provider = when (request.provider) {
-            "FCM_TOKEN" -> PushProvider.FCM_TOKEN
-            "FCM_FID" -> PushProvider.FCM_FID
+        val provider = when (request.platform) {
+            "ANDROID" -> PushProvider.FCM_ANDROID
+            "IOS" -> PushProvider.FCM_IOS
             else -> throw BusinessException(ErrorCode.INVALID_INPUT)
         }
+        val provisional = request.authorizationStatus == PushAuthorizationStatus.PROVISIONAL
         if (!fcm.configured() || request.environment.name != fcm.environment ||
-            request.authorizationStatus == PushAuthorizationStatus.PROVISIONAL ||
-            !request.deviceToken.matches(FCM_IDENTIFIER) ||
-            request.deviceToken.startsWith("ExpoPushToken[") || request.deviceToken.startsWith("ExponentPushToken[")
+            (provider == PushProvider.FCM_ANDROID && provisional) ||
+            !request.fid.matches(FCM_IDENTIFIER)
         ) {
             throw BusinessException(ErrorCode.INVALID_INPUT)
         }
         return bind(
             memberId, sessionId, installationId,
-            PushDeviceRegistrationRequest(request.deviceToken, request.environment, request.authorizationStatus),
+            PushDeviceRegistrationRequest(request.fid, request.environment, request.authorizationStatus),
             provider
         )
     }
@@ -94,6 +94,10 @@ class PushDeviceService(
             tokenHash
         )
         val current = registrations.find { it.installationId == installationId }
+        // A delayed legacy PUT must not reverse an upgrade or cancel its new jobs.
+        if (apns && current != null && current.provider != PushProvider.APNS) {
+            throw BusinessException(ErrorCode.INVALID_INPUT)
+        }
         if (
             current != null && current.memberId == memberId && current.sessionId == sessionId &&
             current.provider == provider && current.environment == request.environment && current.topic == topic &&
@@ -219,7 +223,7 @@ class PushDeviceService(
     }
 
     private companion object {
-        val FCM_IDENTIFIER = Regex("[!-~]{1,4096}")
+        val FCM_IDENTIFIER = Regex("[A-Za-z0-9_-]{22}")
         val HEX_TOKEN = Regex("[0-9a-fA-F]+")
     }
 }

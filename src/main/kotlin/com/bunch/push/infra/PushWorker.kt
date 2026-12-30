@@ -115,7 +115,7 @@ class PushWorker(
                             snapshot.environment, snapshot.topic, token,
                             snapshot.jobId, snapshot.payload, snapshot.expiresAt
                         )
-                        PushProvider.FCM_TOKEN, PushProvider.FCM_FID -> fcm.send(snapshot, token)
+                        PushProvider.FCM_ANDROID, PushProvider.FCM_IOS -> fcm.send(snapshot, token)
                     }
                 } catch (_: Exception) {
                     PushResponse(400, "ProviderConfigurationFailure")
@@ -225,7 +225,7 @@ class PushWorker(
     private fun finish(attempt: PushAttempt, response: PushResponse, now: Instant) {
         val invalidatesDevice = when (attempt.provider) {
             PushProvider.APNS -> response.reason in setOf("Unregistered", "BadDeviceToken", "DeviceTokenNotForTopic")
-            PushProvider.FCM_TOKEN, PushProvider.FCM_FID -> response.status == 404 && response.reason == "UNREGISTERED"
+            PushProvider.FCM_ANDROID, PushProvider.FCM_IOS -> response.status == 404 && response.reason == "UNREGISTERED"
         }
         // Registration also locks device before cancelling its jobs.
         val current = if (invalidatesDevice) devices.findLocked(attempt.deviceId) else null

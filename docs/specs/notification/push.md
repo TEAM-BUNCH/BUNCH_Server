@@ -11,6 +11,7 @@
 | 메서드·경로 | 요청 | 성공 data |
 | --- | --- | --- |
 | `PUT /members/me/push-devices/{installationId}` | `{deviceToken,environment,authorizationStatus}` | `{installationId,environment,authorizationStatus,registeredAt}` |
+| `PUT /members/me/push-devices/{installationId}/fcm` | `{platform,fid,environment,authorizationStatus}` | 기존 PUT과 동일 |
 | `DELETE /members/me/push-devices/{installationId}` | 없음 | `null` |
 | `GET /members/me/push-preferences` | 없음 | `{enabled,categories}` ([상세](#push-preferences)) |
 | `PATCH /members/me/push-preferences` | `{enabled?,categories?}` | `{enabled,categories}` |
@@ -37,36 +38,41 @@ topic과 endpoint는 서버 설정을 사용하며 앱이 지정하지 않는다
 {"enabled":true,"categories":{"BUNDLE_NEWS":true,"MEMBER_ROLE":true,"FOLLOW":false,"REACTION":true}}
 ```
 
-### Android 등록과 수신 (#360 · NOTI-03)
+### 신규 iOS·Android 공통 FCM 등록과 수신 (#360 · NOTI-03)
 
-[PRD](../../PRD.md)의 iOS 출시 범위는 유지한다. #360은 Android 서버 연동 준비이며,
-Android 인증(#361)과 실기기 통합 검증(#362), 출시 결정은 별도다.
-
-같은 인증·권한·응답으로 `PUT /api/v1/members/me/push-devices/{installationId}/android`를 사용한다.
-구버전의 iOS PUT으로 대체 호출하지 않는다. DELETE와 설정은 공통이다.
+`PUT /api/v1/members/me/push-devices/{installationId}/fcm`을 사용한다. 인증과 응답은 기존 PUT과 같다.
+설치 UUID는 앱 업데이트 전후에 유지한다. DELETE와 계정 설정은 두 플랫폼 공통이다.
+Android 인증(#361)과 실기기 통합 검증(#362)은 별도다.
 
 ```json
-{"provider":"FCM_TOKEN","deviceToken":"ExampleCaseSensitive:android_01","environment":"SANDBOX","authorizationStatus":"AUTHORIZED"}
+{"platform":"IOS","fid":"cAbCdEfGhIjKlMnOpQrS01","environment":"SANDBOX","authorizationStatus":"PROVISIONAL"}
 ```
 
-- [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/sdk/notifications/#getdevicepushtokenasync)의
-  `getDevicePushTokenAsync()`가 반환한 Android 네이티브 등록 토큰(data)은 `FCM_TOKEN` → HTTP v1 `message.token`이다.
-  Expo Push Service 토큰은 지원하지 않는다.
-- [신규 Firebase SDK 권장 방식](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)은
-  FCM 등록 성공 콜백(onRegistered)의 FID를 `FCM_FID` → `message.fid`로 보낸다. 설치 UUID와 다르다.
-  한 앱에서 두 등록 방식을 섞지 않는다. 전환 시 같은 설치 UUID로 교체한다.
-- 식별자는 공백 없는 ASCII 1~4096자이며 대소문자를 보존한다. 종류를 문자열 모양으로 추측하지 않는다.
-  권한은 NOT_DETERMINED, DENIED, AUTHORIZED 중 하나다. PROVISIONAL은 iOS 전용이다.
-  비활성·필수 설정 누락·서버 환경 불일치·잘못된 종류나 형식은 400이다. 프로젝트와 인증 정보는 서버에서만 정한다.
-- [FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages)은 발송 시점의
-  `aps.alert`를 `message.notification.title/body`로 옮긴다. `message.data` 값은 전부 문자열이다.
-  앱은 eventId(UUID)로 중복을 구분하고 type을 확인한 뒤 target을 JSON 객체로 한 번 파싱한다.
-  notificationId가 있으면 10진 문자열 그대로 target.bunchId와 함께 아래 open API를 호출한다.
-  detached는 키를 생략하며 open하지 않는다. 잘못된 값으로 이동하지 않고 현재 접근 권한을 확인한다.
+- platform은 IOS 또는 ANDROID다. Android는 PROVISIONAL을 허용하지 않는다. dev는 SANDBOX, prod는 PRODUCTION이다.
+  경로가 FCM을 지정하고 서버가 프로젝트를 정한다. 잘못된 플랫폼·권한·FID, 환경 불일치, 비활성·설정 누락은 400이다.
+  fid는 대소문자를 보존하는 22자 URL-safe Base64 식별자다. APNs·Expo·기존 FCM 토큰을 보내지 않는다.
+- [RNFirebase Messaging](https://rnfirebase.io/messaging/usage)의 FID 지원 네이티브 빌드에서
+  `messaging_installation_id_enabled` 또는 Expo 플러그인 `installationIdEnabled`를 켠다.
+  iOS는 APNs 등록을 먼저 확인한다. 자동 등록을 껐다면 registerDeviceForRemoteMessages가 필요하다.
+  [register](https://reference.rnfirebase.io/_react-native-firebase/messaging/index/register.html)는 APNs 등록을 대신하지 않는다.
+- [onRegistered](https://reference.rnfirebase.io/_react-native-firebase/messaging/index/onRegistered.html)를 먼저 구독하고
+  register를 호출한다. [등록 콜백](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)에서 받은 FID를
+  같은 값이라도 로그인·회전·권한 변경 때 현재 세션으로 PUT한다. installations.getId()나 getToken()으로 대체하지 않는다.
+  로그아웃 시 이전 계정 콜백을 해제한다. 전환 중 기존 DELETE를 먼저 호출하지 않고 공통 PUT을 재시도한다.
+- 같은 설치의 직접 APNs 등록을 FCM으로 바꾸면 미전송 작업을 취소하고 단일 기기 행을 갱신한다.
+  활성 FCM 등록에 대한 이전 APNs PUT은 400으로 거부한다. 등록 해제 뒤에는 새 등록이 가능하다.
+  이미 발송 중인 알림은 회수할 수 없다. 구버전 앱은 아직 전환하지 않은 설치에서 기존 PUT을 계속 사용한다.
+- [HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages)의 message.fid로 발송한다.
+  iOS는 apns.payload.aps의 기존 alert와 sound를 유지한다. 현 계약에 badge가 없으므로 0으로 초기화하지 않는다.
+  Android는 notification.title/body와 android.ttl을 사용한다. 두 플랫폼 모두 message.data는 문자열 맵이다.
+- 전경 onMessage, 배경 탭 onNotificationOpenedApp, 종료 후 getInitialNotification에서 remoteMessage.data를 읽는다.
+  배경 시스템 알림을 수동으로 중복 표시하지 않는다. eventId로 중복을 구분하고 target 문자열은 JSON으로 한 번 파싱한다.
+  직접 APNs의 기존 객체 target과 숫자 notificationId도 전환 중 허용한다. notificationId가 있으면 10진 문자열과
+  target.bunchId로 아래 open API를 호출한다. detached는 키를 생략하며 open하지 않는다. 잘못된 값으로 이동하지 않는다.
 - [FCM 오류](https://firebase.google.com/docs/cloud-messaging/error-codes) 중 HTTP 404와
   google.firebase.fcm.v1.FcmError의 UNREGISTERED가 모두 확인된 경우에만 현재 등록을 무효화한다.
   INVALID_ARGUMENT, SENDER_ID_MISMATCH, 인증·프로젝트 오류는 해당 작업만 실패한다.
-  429·5xx·통신 장애는 아래 공통 재시도 규칙을 적용한다. Android TTL은 24시간 만료까지 남은 초다.
+  429·5xx·통신 장애는 아래 공통 재시도 규칙을 적용한다. Android TTL은 만료까지 남은 초, iOS apns-expiration은 같은 24시간 만료 시각의 Unix 초다.
 
 예를 들어 답글 알림에서 앱이 읽는 `data`는 다음과 같다. `target` 안의 ID는 원래 JSON 타입을 유지한다.
 
@@ -136,7 +142,7 @@ V15는 다음 세 테이블을 추가한다. 기존 `notifications`를 포함해
 
 | 테이블 | 주요 컬럼·키·삭제 관계 |
 | --- | --- |
-| `push_devices` | bigint identity PK; installation UUID UNIQUE; member FK CASCADE; sid UUID; provider(V81); environment/topic; AES-256-GCM token BYTEA; SHA-256 hash CHAR(64); authorization; registered_at |
+| `push_devices` | bigint identity PK; installation UUID UNIQUE; member FK CASCADE; sid UUID; provider(V81·V82); environment/topic; AES-256-GCM token BYTEA; SHA-256 hash CHAR(64); authorization; registered_at |
 | `push_preferences` | member PK/FK CASCADE; enabled; 카테고리 JSONB(V35, 없는 키는 켜짐); 예전 종류별 override JSONB(V15, 더 이상 읽지 않음); updated_at |
 | `push_jobs` | UUID PK; device FK SET NULL; recipient member FK CASCADE; sid; nullable bunch ID(회원 정지·해제는 null, 의도적으로 FK 없음); nullable notification FK SET NULL; dedupe/type/payload JSONB/status/attempts/available_at/expires_at/sent_at/last_error_code/created_at |
 
@@ -262,7 +268,7 @@ open 응답의 `available`·`target`이 권위 있는 최신 결과이며, unava
 `PUSH_DEVICE_ENCRYPTION_KEY`는 Base64 인코딩한 32-byte AES 키다. APNs는 `APNS_TEAM_ID`, `APNS_KEY_ID`,
 `APNS_PRIVATE_KEY`(PKCS#8 PEM 또는 DER의 Base64), `APNS_SANDBOX_TOPIC`, `APNS_PRODUCTION_TOPIC`을 설정한다.
 키 원문을 저장소에 넣지 않는다. 설정이 빠진 발송사의 작업만 보류한다.
-FCM은 기본 비활성이다. [환경별 설정과 롤백 절차](../../operations/environments.md#android-fcm-활성화와-롤백-360)를 따른다.
+FCM은 기본 비활성이다. [환경별 설정과 롤백 절차](../../operations/environments.md#공통-fcm-활성화와-롤백-360)를 따른다.
 기본 APNs endpoint는 Apple sandbox/production이며 loopback HTTP는 자동 테스트에서만 사용한다.
 기존 `async-job.worker.enabled=false`로 전역 스케줄링을 끄면 테스트는 `runOnce`를 직접 호출한다.
 

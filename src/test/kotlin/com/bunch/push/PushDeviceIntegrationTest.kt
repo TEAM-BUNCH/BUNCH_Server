@@ -351,45 +351,46 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
         val auth = sessionFor(first)
         val other = sessionFor(second)
         val installation = UUID.randomUUID()
-        val token = "AbC:Def-123"
-        android(auth, installation, token).expectSuccessEnvelope()
+        val token = "cAbCdEfGhIjKlMnOpQrS01"
+        fcm(auth, installation, token).expectSuccessEnvelope()
             .andExpect(jsonPath("$.data.deviceToken").doesNotExist())
         val device = devices.findAllByMemberId(first).single()
         assertThat(device.topic).isEqualTo("bunch-test")
-        assertThat(device.provider.name).isEqualTo("FCM_TOKEN")
+        assertThat(device.provider.name).isEqualTo("FCM_ANDROID")
         assertThat(cipher.decrypt(device.tokenCiphertext)).isEqualTo(token)
         val job = jobs.saveAndFlush(testJob(
             UUID.randomUUID(), device.id, first, UUID.fromString(auth.sessionId), create(first).id, Instant.now()
         ))
-        android(auth, installation, token).expectSuccessEnvelope()
+        fcm(auth, installation, token).expectSuccessEnvelope()
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
-        android(other, UUID.randomUUID(), token.lowercase()).expectSuccessEnvelope()
+        fcm(other, UUID.randomUUID(), token.lowercase()).expectSuccessEnvelope()
         assertThat(devices.findAllByMemberId(first)).hasSize(1)
-        android(other, installation, token).expectSuccessEnvelope()
+        fcm(other, installation, token).expectSuccessEnvelope()
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
         assertThat(devices.findAllByMemberId(first)).isEmpty()
         assertThat(devices.findAllByMemberId(second)).hasSize(2)
-        android(other, installation, "ExampleFID", "FCM_FID").expectSuccessEnvelope()
+        fcm(other, installation, "dAbCdEfGhIjKlMnOpQrS02").expectSuccessEnvelope()
         assertThat(devices.findAllByMemberId(second).single { it.installationId == installation }.provider.name)
-            .isEqualTo("FCM_FID")
+            .isEqualTo("FCM_ANDROID")
         logout(other).andExpect(status().isOk)
         assertThat(devices.findAllByMemberId(second)).isEmpty()
     }
 
     @Test
-    fun `android endpoint rejects wrong environment provider and non native tokens`() {
+    fun `FCM endpoint rejects wrong environment platform permission and malformed identifiers`() {
         val auth = sessionFor(member())
         val id = UUID.randomUUID()
-        android(auth, id, "token", environment = "PRODUCTION").andExpect(status().isBadRequest)
-        android(auth, id, "abcd", "APNS").andExpect(status().isBadRequest)
-        listOf("", "a b", "토큰", "ExpoPushToken[abc]", "ExponentPushToken[abc]", "a".repeat(4097)).forEach {
-            android(auth, id, it).andExpect(status().isBadRequest)
+        fcm(auth, id, "cAbCdEfGhIjKlMnOpQrS01", environment = "PRODUCTION").andExpect(status().isBadRequest)
+        fcm(auth, id, "cAbCdEfGhIjKlMnOpQrS01", "APNS").andExpect(status().isBadRequest)
+        fcm(auth, id, "cAbCdEfGhIjKlMnOpQrS01", permission = "PROVISIONAL").andExpect(status().isBadRequest)
+        listOf("", "a b", "ab".repeat(32), "fcm:token", "토큰", "ExpoPushToken[abc]", "ExponentPushToken[abc]", "a".repeat(4097)).forEach {
+            fcm(auth, id, it).andExpect(status().isBadRequest)
         }
         assertThat(devices.count()).isZero()
     }
 
     @Test
-    fun `concurrent token and FID registration of one target leaves a single owner`() {
+    fun `concurrent cross-platform FID registration of one target leaves a single owner`() {
         val accounts = listOf(sessionFor(member()), sessionFor(member()))
         val pool = Executors.newFixedThreadPool(2)
         val start = java.util.concurrent.CyclicBarrier(2)
@@ -397,8 +398,8 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
             val requests = accounts.mapIndexed { index, auth ->
                 pool.submit<Int> {
                     start.await(5, TimeUnit.SECONDS)
-                    val provider = if (index == 0) "FCM_TOKEN" else "FCM_FID"
-                    android(auth, UUID.randomUUID(), "SameAndroidTarget", provider).andReturn().response.status
+                    val platform = if (index == 0) "ANDROID" else "IOS"
+                    fcm(auth, UUID.randomUUID(), "eAbCdEfGhIjKlMnOpQrS03", platform).andReturn().response.status
                 }
             }
             requests.forEach { assertThat(it.get(10, TimeUnit.SECONDS)).isEqualTo(200) }
@@ -414,7 +415,7 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
         val auth = sessionFor(member)
         val installation = UUID.randomUUID()
         register(auth, UUID.randomUUID(), "ABCD").expectSuccessEnvelope()
-        android(auth, installation, "ABCD").expectSuccessEnvelope()
+        fcm(auth, installation, "cAbCdEfGhIjKlMnOpQrS01").expectSuccessEnvelope()
         val androidId = devices.findAllByMemberId(member).single { it.installationId == installation }.id
         val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
         fun enqueue() = TransactionTemplate(transactionManager).executeWithoutResult {
@@ -428,26 +429,55 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
         assertThat(jobs.findAll()).hasSize(2).allMatch {
             it.expiresAt == now.plus(1, ChronoUnit.DAYS) && it.payload.eventId == it.id
         }
-        android(auth, installation, "ABCD", permission = "DENIED").expectSuccessEnvelope()
+        fcm(auth, installation, "cAbCdEfGhIjKlMnOpQrS01", permission = "DENIED").expectSuccessEnvelope()
         val result = jobs.findAll()
         assertThat(result.single { it.deviceId == androidId }.status).isEqualTo(PushJobStatus.CANCELLED)
         assertThat(result.single { it.deviceId != androidId }.status).isEqualTo(PushJobStatus.PENDING)
     }
 
-    private fun android(
+    @Test
+    fun `iOS upgrade cancels legacy work and delayed legacy registration cannot displace a live FID`() {
+        val owner = member()
+        val auth = sessionFor(owner)
+        val installation = UUID.randomUUID()
+        register(auth, installation, "aabb").expectSuccessEnvelope()
+        val device = devices.findAllByMemberId(owner).single()
+        val bunch = create(owner).id
+        fun enqueue() = jobs.saveAndFlush(testJob(
+            UUID.randomUUID(), device.id, owner, UUID.fromString(auth.sessionId), bunch, Instant.now()
+        ))
+        val old = enqueue()
+        val fid = "cAbCdEfGhIjKlMnOpQrS01"
+        fcm(auth, installation, fid, "IOS", permission = "PROVISIONAL").expectSuccessEnvelope()
+        assertThat(jobs.findById(old.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        val fresh = enqueue()
+        fcm(auth, installation, fid, "IOS", permission = "PROVISIONAL").expectSuccessEnvelope()
+        register(auth, installation, "bbcc").andExpect(status().isBadRequest)
+        assertThat(jobs.findById(fresh.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
+        val current = devices.findAllByMemberId(owner).single()
+        assertThat(current.id).isEqualTo(device.id)
+        assertThat(current.provider.name).isEqualTo("FCM_IOS")
+        assertThat(cipher.decrypt(current.tokenCiphertext)).isEqualTo(fid)
+        fcm(auth, installation, "dAbCdEfGhIjKlMnOpQrS02", "IOS").expectSuccessEnvelope()
+        assertThat(jobs.findById(fresh.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        logout(auth).expectEmptySuccess()
+        assertThat(devices.findAllByMemberId(owner)).isEmpty()
+    }
+
+    private fun fcm(
         auth: Auth,
         id: UUID,
         token: String,
-        provider: String = "FCM_TOKEN",
+        platform: String = "ANDROID",
         environment: String = "SANDBOX",
         permission: String = "AUTHORIZED"
     ): ResultActions = mvc.perform(
-        put("/api/v1/members/me/push-devices/$id/android")
+        put("/api/v1/members/me/push-devices/$id/fcm")
             .header(HttpHeaders.AUTHORIZATION, bearer(auth))
             .contentType(MediaType.APPLICATION_JSON)
             .content(mapper.writeValueAsBytes(mapOf(
-                "provider" to provider,
-                "deviceToken" to token,
+                "platform" to platform,
+                "fid" to token,
                 "environment" to environment,
                 "authorizationStatus" to permission,
                 "projectId" to "ignored"

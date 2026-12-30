@@ -22,6 +22,8 @@ import com.bunch.push.domain.PushJob
 import com.bunch.push.domain.PushJobRepository
 import com.bunch.push.domain.PushJobStatus
 import com.bunch.push.domain.PushProvider
+import com.bunch.push.api.dto.FcmDeviceRequest
+import com.bunch.push.application.PushDeviceService
 import com.bunch.push.infra.FcmClient
 import com.bunch.push.infra.PushAttempt
 import com.bunch.push.infra.PushResponse
@@ -54,6 +56,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @SpringBootTest(properties = [
+    "notification.push.fcm.enabled=true",
+    "notification.push.fcm.environment=SANDBOX",
+    "notification.push.fcm.project-id=bunch-test",
+    "notification.push.fcm.client-email=mock@example.test",
+    "notification.push.fcm.private-key=unused",
     "notification.push.device-encryption-key=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
 ])
 @ActiveProfiles("test")
@@ -473,7 +480,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
     @Test
     fun `unconfigured FCM cannot block APNs and FCM can run alone with Retry-After`() {
-        val android = fixture(provider = PushProvider.FCM_TOKEN)
+        val android = fixture(provider = PushProvider.FCM_ANDROID)
         val ios = fixture()
         respond(ios, PushResponse(200, null))
         assertThat(worker.runOnce()).isEqualTo(1)
@@ -494,7 +501,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
     @Test
     fun `mixed delivery invalidates only current unregistered Android device`() {
-        val android = fixture(provider = PushProvider.FCM_FID)
+        val android = fixture(provider = PushProvider.FCM_ANDROID)
         val ios = fixture()
         respondFcm(android, PushResponse(404, "UNREGISTERED"))
         respond(ios, PushResponse(200, null))
@@ -505,10 +512,10 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
     @Test
     fun `FCM rechecks eligibility and expiration and preserves registration replaced during HTTP`() {
-        val expired = fixture(createdAt = now.minus(Duration.ofDays(1)), provider = PushProvider.FCM_TOKEN)
-        val muted = fixture(provider = PushProvider.FCM_TOKEN)
+        val expired = fixture(createdAt = now.minus(Duration.ofDays(1)), provider = PushProvider.FCM_ANDROID)
+        val muted = fixture(provider = PushProvider.FCM_ANDROID)
         preference(muted.recipientMemberId, false, "{}")
-        val active = fixture(provider = PushProvider.FCM_TOKEN)
+        val active = fixture(provider = PushProvider.FCM_ANDROID)
         respondFcm(active, PushResponse(404, "UNREGISTERED")) {
             val device = devices.findById(requireNotNull(active.deviceId)).orElseThrow()
             device.registeredAt = now.plusSeconds(1)
@@ -522,7 +529,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
     @Test
     fun `scheduled APNs polling continues while the FCM request is blocked`() {
-        val android = fixture(provider = PushProvider.FCM_FID)
+        val android = fixture(provider = PushProvider.FCM_ANDROID)
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         respondFcm(android, PushResponse(200, null)) {
@@ -542,6 +549,52 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
         org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until {
             jobs.findById(android.id).orElseThrow().status == PushJobStatus.SENT
         }
+    }
+
+    @Autowired
+    private lateinit var registrations: PushDeviceService
+
+    @Test
+    fun `late APNs invalidation after iOS upgrade leaves the new FCM registration intact`() {
+        val job = fixture()
+        val old = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
+        val fid = "cAbCdEfGhIjKlMnOpQrS01"
+        respond(job, PushResponse(410, "Unregistered")) {
+            registrations.registerFcm(
+                old.memberId, old.sessionId, old.installationId,
+                FcmDeviceRequest("IOS", fid, old.environment, old.authorizationStatus)
+            )
+        }
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        val current = devices.findAllByMemberId(old.memberId).single()
+        assertThat(current.provider).isEqualTo(PushProvider.FCM_IOS)
+        assertThat(cipher.decrypt(current.tokenCiphertext)).isEqualTo(fid)
+    }
+
+    @Test
+    fun `iOS FCM routes independently of direct APNs credentials`() {
+        val job = fixture(provider = PushProvider.FCM_IOS)
+        `when`(apns.configured()).thenReturn(false)
+        respondFcm(job, PushResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+    }
+
+    @Test
+    fun `late FCM unregistered cannot invalidate rotated iOS FID`() {
+        val job = fixture(provider = PushProvider.FCM_IOS)
+        val old = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
+        val fid = "eAbCdEfGhIjKlMnOpQrS03"
+        respondFcm(job, PushResponse(404, "UNREGISTERED")) {
+            registrations.registerFcm(
+                old.memberId, old.sessionId, old.installationId,
+                FcmDeviceRequest("IOS", fid, old.environment, old.authorizationStatus)
+            )
+        }
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(cipher.decrypt(devices.findById(old.id).orElseThrow().tokenCiphertext)).isEqualTo(fid)
     }
 
     private fun respondFcm(job: PushJob, response: PushResponse, duringHttp: () -> Unit = {}) {

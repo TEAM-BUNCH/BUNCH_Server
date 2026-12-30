@@ -131,17 +131,20 @@ class FcmClient internal constructor(
             put("target", mapper.writeValueAsString(payload.target))
             payload.notificationId?.let { put("notificationId", it.toString()) }
         }
-        val message = linkedMapOf<String, Any>(
-            "notification" to mapOf(
-                "title" to payload.aps.alert.title,
-                "body" to payload.aps.alert.body
-            ),
-            "data" to data,
-            "android" to mapOf("ttl" to "${Duration.between(now, attempt.expiresAt).seconds}s")
-        )
+        val message = linkedMapOf<String, Any>("fid" to token, "data" to data)
         when (attempt.provider) {
-            PushProvider.FCM_TOKEN -> message["token"] = token
-            PushProvider.FCM_FID -> message["fid"] = token
+            PushProvider.FCM_ANDROID -> {
+                message["notification"] = payload.aps.alert
+                message["android"] = mapOf("ttl" to "${Duration.between(now, attempt.expiresAt).seconds}s")
+            }
+            PushProvider.FCM_IOS -> message["apns"] = mapOf(
+                "headers" to mapOf(
+                    "apns-push-type" to "alert",
+                    "apns-priority" to "10",
+                    "apns-expiration" to attempt.expiresAt.epochSecond.toString()
+                ),
+                "payload" to mapOf("aps" to payload.aps)
+            )
             PushProvider.APNS -> error("APNs is not an FCM provider")
         }
         return mapper.writeValueAsBytes(mapOf("message" to message))
