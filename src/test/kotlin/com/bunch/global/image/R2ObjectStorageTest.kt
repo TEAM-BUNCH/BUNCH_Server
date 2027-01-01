@@ -2,6 +2,8 @@ package com.bunch.global.image
 
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.awt.image.BufferedImage
@@ -12,6 +14,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 
 class R2ObjectStorageTest {
@@ -159,14 +163,58 @@ class R2ObjectStorageTest {
             val puts = stub.requests.filter { it.method == "PUT" }
             assertEquals(2, puts.size)
             assertTrue(puts.all { it.contentType == "image/webp" })
-            assertTrue(WebpEncoder.isWebp(puts.first().body))
-            assertTrue(WebpEncoder.isWebp(puts.last().body))
-            val original = ImageIO.read(puts.first().body.inputStream())
-            assertEquals(800, original.width)
-            assertEquals(600, original.height)
-            val thumbnail = ImageIO.read(puts.last().body.inputStream())
-            assertEquals(800, thumbnail.width)
-            assertEquals(600, thumbnail.height)
+            for (key in listOf(stored.objectKey, ImageObjectKeys.thumbnail(stored.objectKey))) {
+                val body = puts.single { it.path == "/bunch-test/$key" }.body
+                assertTrue(WebpEncoder.isWebp(body))
+                val image = ImageIO.read(body.inputStream())
+                assertEquals(800, image.width)
+                assertEquals(600, image.height)
+            }
+        }
+    }
+
+    @Test
+    fun `both photo PUTs arrive before either can succeed`() {
+        val arrivals = CountDownLatch(2)
+        val pair = EncodedPhotoPair(byteArrayOf(1), byteArrayOf(2))
+        R2TestServer {
+            arrivals.countDown()
+            !arrivals.await(5, TimeUnit.SECONDS)
+        }.use { stub ->
+            val key = PhotoImageStorage(stub.storage).upload(pair).objectKey
+            assertArrayEquals(pair.original, stub.objects.getValue("/bunch-test/$key").body)
+            val thumbnail = stub.objects.getValue("/bunch-test/${ImageObjectKeys.thumbnail(key)}")
+            assertArrayEquals(pair.thumbnail, thumbnail.body)
+        }
+    }
+
+    @Test
+    fun `failed original waits for the late thumbnail before deleting both objects`() {
+        SimpleMeterRegistry().let { registry ->
+            val metrics = PhotoUploadMetrics(registry)
+            fun count(stage: String) = registry.get("photo.upload.stage").tag("stage", stage).timer().count()
+            val thumbnailReleased = CountDownLatch(1)
+            R2TestServer { request ->
+                if (request.path.endsWith("/original.webp")) {
+                    true
+                } else {
+                    await().atMost(Duration.ofSeconds(5)).until { count("r2_write_original") == 1L }
+                    thumbnailReleased.countDown()
+                    false
+                }
+            }.use { stub ->
+                val storage = PhotoImageStorage(stub.storage, metrics = metrics)
+                val error = assertThrows(BusinessException::class.java) {
+                    storage.upload(EncodedPhotoPair(byteArrayOf(1), byteArrayOf(2)))
+                }
+                assertEquals(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED, error.errorCode)
+                assertEquals(0L, thumbnailReleased.count)
+                assertEquals(listOf("PUT", "PUT", "DELETE", "DELETE"), stub.requests.map { it.method })
+                assertTrue(stub.objects.isEmpty())
+                for (stage in listOf("r2_write_original", "r2_write_thumbnail", "cleanup")) {
+                    assertEquals(1L, count(stage))
+                }
+            }
         }
     }
 
@@ -187,7 +235,7 @@ class R2ObjectStorageTest {
     }
 
     @Test
-    fun `first PUT failure still compensates unknown remote outcome for the pair`() {
+    fun `both PUT failures still compensate unknown remote outcomes for the pair`() {
         R2TestServer().use { stub ->
             stub.failPuts = true
             val storage = PhotoImageStorage(stub.storage)
@@ -195,7 +243,7 @@ class R2ObjectStorageTest {
             assertThrows(BusinessException::class.java) {
                 storage.upload(storage.inspectBytes(bytes))
             }
-            assertEquals(1, stub.requests.count { it.method == "PUT" })
+            assertEquals(2, stub.requests.count { it.method == "PUT" })
             assertEquals(2, stub.requests.count { it.method == "DELETE" })
         }
     }
@@ -319,6 +367,8 @@ class R2ObjectStorageTest {
             assertEquals(payload.size.toLong(), head!!.contentLength)
             assertEquals("image/jpeg", head.contentType)
             assertArrayEquals(payload, stub.storage.getStagingBytes(key, 1024 * 1024))
+            assertArrayEquals(payload, stub.storage.getStagingBytes(key, payload.size))
+            assertArrayEquals(payload.copyOf(11), stub.storage.getStagingBytes(key, 10))
 
             stub.storage.deleteStaging(key)
             assertNull(stub.storage.headStaging(key))

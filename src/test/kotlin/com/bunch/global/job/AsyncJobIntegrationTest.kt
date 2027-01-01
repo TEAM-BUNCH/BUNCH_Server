@@ -1,5 +1,6 @@
 package com.bunch.global.job
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
@@ -168,6 +169,52 @@ class AsyncJobIntegrationTest {
     }
 
     @Test
+    fun `worker cap respects heap size and a smaller explicit limit`() {
+        val mib = 1024L * 1024
+        assertThat(workerSlots(7, 512 * mib)).isEqualTo(2)
+        assertThat(workerSlots(7, 1024 * mib)).isEqualTo(6)
+        assertThat(workerSlots(7, 2048 * mib)).isEqualTo(7)
+        assertThat(workerSlots(2, 512 * mib)).isEqualTo(2)
+        assertThat(workerSlots(20, 2048 * mib)).isEqualTo(8)
+        assertThatThrownBy { workerSlots(0, 2048 * mib) }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `one wakeup drains twenty jobs without reserving work beyond two free slots`() {
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(20)
+        val handler = RecordingHandler("TEST_BURST") { _, _ ->
+            started.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+            finished.countDown()
+        }
+        val metrics = SimpleMeterRegistry()
+        val burstWorker = AsyncJobWorker(jobs, listOf(handler), transactionManager, 3, 300, 5, 10, metrics)
+        val trigger = AsyncJobTrigger(burstWorker, configuredParallelism = 2)
+        repeat(20) { enqueue(handler.jobType, it.toString()) }
+        try {
+            trigger.onEnqueued(AsyncJobEnqueuedEvent(handler.jobType))
+            assertThat(started.await(3, TimeUnit.SECONDS)).isTrue()
+            assertThat(metrics.get("async.job.active").gauge().value()).isEqualTo(2.0)
+            assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM async_jobs WHERE status = 'RUNNING'", Int::class.java
+            )).isEqualTo(2)
+            release.countDown()
+            assertThat(finished.await(10, TimeUnit.SECONDS)).isTrue()
+        } finally {
+            release.countDown()
+            trigger.shutdown()
+        }
+        assertThat(metrics.get("async.job.active").gauge().value()).isZero()
+        assertThat(metrics.get("async.job.queue.wait").timer().count()).isEqualTo(20L)
+        repeat(20) {
+            assertThat(handler.calls(it.toString())).isEqualTo(1)
+            assertThat(row(handler.jobType, it.toString()).status).isEqualTo("SUCCEEDED")
+        }
+    }
+
+    @Test
     fun `parallel workers run every job exactly once`() {
         val keys = (1..30).map { "k$it" }
         keys.forEach { enqueue("TEST_SLOW", it) }
@@ -226,6 +273,38 @@ class AsyncJobIntegrationTest {
         assertThat(row.status).isEqualTo("FAILED")
         assertThat(row.lastErrorCode).isEqualTo(AsyncJobWorker.LEASE_EXPIRED)
         assertThat(handler("TEST_OK").calls("last")).isZero()
+    }
+
+    @Test
+    fun `late handler failure cannot retry a job already completed by a new lease holder`() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val handler = RecordingHandler("TEST_TAKEOVER") { _, attempt ->
+            if (attempt == 1) {
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                throw IllegalStateException(SECRET)
+            }
+        }
+        val leaseWorker = AsyncJobWorker(jobs, listOf(handler), transactionManager, 1, 300, 5, 10)
+        enqueue(handler.jobType, "a")
+        val now = later()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val first = pool.submit<Int> { leaseWorker.runOnce(now) }
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue()
+            assertThat(leaseWorker.runOnce(now.plusSeconds(299))).isZero()
+            assertThat(leaseWorker.runOnce(now.plusSeconds(300))).isEqualTo(1)
+            release.countDown()
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(1)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+        val result = row(handler.jobType, "a")
+        assertThat(result.status).isEqualTo("SUCCEEDED")
+        assertThat(result.attempts).isEqualTo(2)
+        assertThat(result.lastErrorCode).isNull()
     }
 
     @Test
@@ -321,7 +400,7 @@ class RecordingHandler(
 ) : AsyncJobHandler {
     private val callCounts = ConcurrentHashMap<String, AtomicInteger>()
 
-    override fun handle(targetKey: String) {
+    override fun handle(targetKey: String, lockAttempt: () -> Boolean) {
         val call = callCounts.computeIfAbsent(targetKey) { AtomicInteger() }.incrementAndGet()
         behavior(targetKey, call)
     }

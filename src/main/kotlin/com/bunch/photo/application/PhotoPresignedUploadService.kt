@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Semaphore
 
 /**
  * Coordinates direct-to-R2 presigned photo uploads: preflight deduplication, staging URL issuance,
@@ -45,6 +47,7 @@ class PhotoPresignedUploadService(
     private val clock: Clock = Clock.systemUTC()
 ) {
     private val transaction = TransactionTemplate(transactionManager)
+    private val headSlots = Semaphore(6, true)
 
     fun presign(
         command: PhotoUploadCommand,
@@ -227,7 +230,7 @@ class PhotoPresignedUploadService(
 
         val now = clock.instant()
         val results = LinkedHashMap<UUID, PhotoUploadStatusResponse>(distinctIds.size)
-        val verifiedIds = mutableListOf<UUID>()
+        val checks = linkedMapOf<UUID, CompletableFuture<BusinessException?>>()
 
         distinctIds.forEach { id ->
             val session = byId[id]
@@ -252,21 +255,20 @@ class PhotoPresignedUploadService(
                     )
                 }
 
-                else -> {
-                    try {
-                        verifyStagedObject(session)
-                        verifiedIds += id
-                    } catch (ex: BusinessException) {
-                        results[id] = PhotoUploadStatusResponse(
-                            uploadId = id,
-                            status = PhotoUploadSessionStatus.FAILED,
-                            errorCode = ex.errorCode.code
-                        )
-                    }
-                }
+                else -> checks[id] = checkStagingAsync(session)
             }
         }
 
+        // Collect results on the request thread in input order, before opening the write transaction.
+        val verifiedIds = checks.mapNotNull { (id, check) ->
+            val error = check.join() ?: return@mapNotNull id
+            results[id] = PhotoUploadStatusResponse(
+                uploadId = id,
+                status = PhotoUploadSessionStatus.FAILED,
+                errorCode = error.errorCode.code
+            )
+            null
+        }
         if (verifiedIds.isNotEmpty()) {
             transaction.execute {
                 val transitionTime = clock.instant()
@@ -310,6 +312,19 @@ class PhotoPresignedUploadService(
             .associateBy { it.id }
         return PhotoUploadStatusListResponse(distinctIds.mapNotNull { byId[it]?.let(::toStatusResponse) })
     }
+
+    private fun checkStagingAsync(session: PhotoUploadSession): CompletableFuture<BusinessException?> =
+        CompletableFuture.supplyAsync({
+            headSlots.acquire()
+            try {
+                verifyStagedObject(session)
+                null
+            } catch (ex: BusinessException) {
+                ex
+            } finally {
+                headSlots.release()
+            }
+        }, { task -> Thread.startVirtualThread(task) })
 
     private fun verifyStagedObject(session: PhotoUploadSession) {
         val head = storage.headStaging(session.stagingObjectKey) ?: fail(ErrorCode.INVALID_INPUT)

@@ -2,20 +2,31 @@ package com.bunch.global.image
 
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import io.micrometer.core.instrument.Metrics
+import jakarta.annotation.PostConstruct
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
+import java.awt.image.BufferedImage
 import java.time.Duration
 import java.util.Base64
 import java.util.HexFormat
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 
 @Service
 class PhotoImageStorage(
     private val objects: R2ObjectStorage = R2ObjectStorage(),
     @Value("\${photo-image.max-dimension:4096}")
-    private val maxDimension: Int = 4096
+    private val maxDimension: Int = 4096,
+    private val metrics: PhotoUploadMetrics = PhotoUploadMetrics(Metrics.globalRegistry)
 ) {
+    // Load the native codec before worker threads race to initialize it on the first batch.
+    @PostConstruct
+    fun initializePhotoCodec() {
+        WebpEncoder.encode(BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), fast = true)
+    }
+
     fun inspectBytes(bytes: ByteArray, contentType: String? = MediaType.IMAGE_JPEG_VALUE): PhotoImage {
         if (!contentType.equals(MediaType.IMAGE_JPEG_VALUE, ignoreCase = true)) {
             reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
@@ -64,38 +75,53 @@ class PhotoImageStorage(
     }
 
     fun headStaging(key: String): StagingObjectHead? = try {
-        objects.headStaging(key)
+        metrics.r2Head { objects.headStaging(key) }
     } catch (_: Exception) {
         throw BusinessException(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED)
     }
 
-    fun readStaging(key: String): ByteArray? {
+    fun readStaging(key: String, expectedBytes: Int): ByteArray? {
+        require(expectedBytes in 1..MAX_BYTES)
         val bytes = try {
-            objects.getStagingBytes(key, MAX_BYTES)
+            objects.getStagingBytes(key, expectedBytes)
         } catch (_: Exception) {
             throw BusinessException(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED)
         } ?: return null
+        // A staging object may change after HEAD. Never buffer more than the reserved size plus one byte.
         if (bytes.size > MAX_BYTES) reject(PhotoImageRejection.TOO_LARGE)
+        if (bytes.size != expectedBytes) reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
         return bytes
     }
 
     fun deleteStaging(key: String?) = objects.deleteStaging(key)
 
     fun upload(image: PhotoImage): StoredImage {
-        // Validate/decode once before any remote write; both original and thumbnail are stored as WebP.
         val pair = try {
-            PhotoThumbnail.createPair(image.bytes)
+            metrics.webp { PhotoThumbnail.createPair(image.bytes) }
         } catch (_: Exception) {
             reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
         }
+        return upload(pair)
+    }
+
+    fun upload(pair: EncodedPhotoPair?): StoredImage {
+        if (pair == null) reject(PhotoImageRejection.UNSUPPORTED_FORMAT)
         val key = "photos/${UUID.randomUUID()}/original.webp"
         try {
-            objects.put(key, pair.original)
-            objects.put(ImageObjectKeys.thumbnail(key), pair.thumbnail)
+            val thumbnail = CompletableFuture.runAsync(
+                { metrics.writeThumbnail { objects.put(ImageObjectKeys.thumbnail(key), pair.thumbnail) } },
+                { task -> Thread.startVirtualThread(task) }
+            )
+            try {
+                metrics.writeOriginal { objects.put(key, pair.original) }
+            } finally {
+                // A late PUT must never recreate an object after compensation.
+                thumbnail.join()
+            }
             return StoredImage(key)
         } catch (_: Exception) {
             // PUT may have succeeded before its response was lost. Attempt both objects independently.
-            objects.deleteImage(key)
+            metrics.cleanup { objects.deleteImage(key) }
             throw BusinessException(ErrorCode.PHOTO_IMAGE_STORAGE_FAILED)
         }
     }

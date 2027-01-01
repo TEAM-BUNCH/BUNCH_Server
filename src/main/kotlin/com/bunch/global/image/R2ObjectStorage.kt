@@ -1,5 +1,6 @@
 package com.bunch.global.image
 
+import jakarta.annotation.PostConstruct
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -54,16 +55,30 @@ class R2ObjectStorage(
             }
             .build()
     }
+
+    // Construct the SDK client before the first upload without sending a request to R2.
+    @PostConstruct
+    fun initializeClient() {
+        if (endpoint.isBlank() || bucket.isBlank() || accessKeyId.isBlank() || secretAccessKey.isBlank()) return
+        try {
+            clientDelegate.value
+        } catch (ex: Exception) {
+            // Preserve lazy retry for deployments that start without usable storage.
+            logger.warn("R2 client initialization deferred: {}", ex.javaClass.simpleName)
+        }
+    }
+
     fun put(key: String, bytes: ByteArray) {
-        ImageObjectKeys.requireImage(key)
+        val contentType = ImageObjectKeys.contentType(key)
         clientDelegate.value.putObject(
             {
                 it.bucket(bucket)
                     .key(key)
-                    .contentType(ImageObjectKeys.contentType(key))
+                    .contentType(contentType)
                     .cacheControl(IMAGE_CACHE_CONTROL)
             },
-            RequestBody.fromBytes(bytes)
+            // The encoded array stays immutable until this synchronous PUT finishes, including retries.
+            RequestBody.fromContentProvider({ bytes.inputStream() }, bytes.size.toLong(), contentType)
         )
     }
 
@@ -169,7 +184,17 @@ class R2ObjectStorage(
         require(maxBytes > 0)
         return try {
             clientDelegate.value.getObject { it.bucket(bucket).key(key) }.use { stream ->
-                stream.readNBytes(maxBytes + 1)
+                // A matching GET length lets us fill the final array without collecting and copying chunks.
+                val length = stream.response().contentLength()
+                if (length == maxBytes.toLong()) {
+                    val bytes = ByteArray(maxBytes)
+                    val read = stream.readNBytes(bytes, 0, maxBytes)
+                    if (read < maxBytes) return bytes.copyOf(read)
+                    val extra = stream.read()
+                    if (extra < 0) bytes else bytes + extra.toByte()
+                } else {
+                    stream.readNBytes(maxBytes + 1)
+                }
             }
         } catch (ex: S3Exception) {
             if (ex.statusCode() == 404) null else throw ex

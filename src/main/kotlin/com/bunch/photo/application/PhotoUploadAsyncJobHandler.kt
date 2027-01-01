@@ -5,6 +5,7 @@ import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageUploadLimiter
 import com.bunch.global.image.PhotoImageStorage
+import com.bunch.global.image.PhotoUploadMetrics
 import com.bunch.global.job.AsyncJobHandler
 import com.bunch.photo.domain.PhotoUploadSession
 import com.bunch.photo.domain.PhotoUploadSessionRepository
@@ -24,6 +25,7 @@ class PhotoUploadAsyncJobHandler(
     private val sessions: PhotoUploadSessionRepository,
     private val storage: PhotoImageStorage,
     private val photoUpload: PhotoUploadService,
+    private val metrics: PhotoUploadMetrics,
     transactionManager: PlatformTransactionManager,
     private val clock: Clock = Clock.systemUTC()
 ) : AsyncJobHandler {
@@ -31,15 +33,24 @@ class PhotoUploadAsyncJobHandler(
 
     override val jobType: String = JOB_TYPE
 
-    override fun handle(targetKey: String) {
+    override fun handle(targetKey: String, lockAttempt: () -> Boolean) {
         val uploadId = parseUploadId(targetKey) ?: return
         val session = transactions.execute { sessions.findById(uploadId).orElse(null) } ?: return
         if (session.status != PhotoUploadSessionStatus.PROCESSING) return
 
+        metrics.processing { process(session, lockAttempt) }
+    }
+
+    private fun process(session: PhotoUploadSession, lockAttempt: () -> Boolean) {
+        val uploadId = session.id
         val command = toCommand(session)
         val result = try {
-            ImageUploadLimiter.withPermit {
-                val bytes = storage.readStaging(session.stagingObjectKey)
+            if (session.contentLength !in 1..PhotoImageStorage.MAX_BYTES.toLong()) {
+                throw BusinessException(ErrorCode.INVALID_INPUT)
+            }
+            val length = session.contentLength.toInt()
+            ImageUploadLimiter.withPermit(length) {
+                val bytes = metrics.r2Read { storage.readStaging(session.stagingObjectKey, length) }
                     ?: throw BusinessException(ErrorCode.INVALID_INPUT)
                 if (session.expectedFileHash != null && Sha256.hex(bytes) != session.expectedFileHash) {
                     throw BusinessException(ErrorCode.INVALID_INPUT)
@@ -49,17 +60,22 @@ class PhotoUploadAsyncJobHandler(
             }
         } catch (ex: BusinessException) {
             if (ex.errorCode == ErrorCode.PHOTO_IMAGE_STORAGE_FAILED) throw ex
-            markFailedAndDeleteStaging(uploadId, session.stagingObjectKey, ex.errorCode.code)
+            markFailedAndDeleteStaging(uploadId, session.stagingObjectKey, ex.errorCode.code, lockAttempt)
             return
         }
 
-        transactions.execute {
-            val current = sessions.findById(uploadId).orElse(null) ?: return@execute
-            if (current.status == PhotoUploadSessionStatus.PROCESSING) {
-                current.markReady(result.photoId, result.kind, clock.instant())
-            }
+        val processingAt = session.updatedAt
+        val readyAt = transactions.execute {
+            if (!lockAttempt()) return@execute null
+            val current = sessions.findById(uploadId).orElse(null) ?: return@execute null
+            if (current.status != PhotoUploadSessionStatus.PROCESSING) return@execute null
+            val now = clock.instant()
+            current.markReady(result.photoId, result.kind, now)
+            now
         }
-        storage.deleteStaging(session.stagingObjectKey)
+        if (readyAt == null) return
+        metrics.recordReady(session.createdAt, processingAt, readyAt)
+        deleteStaging(session.stagingObjectKey)
     }
 
     override fun onFinalFailure(targetKey: String, errorCode: String) {
@@ -71,17 +87,27 @@ class PhotoUploadAsyncJobHandler(
         } else {
             ErrorCode.PHOTO_IMAGE_STORAGE_FAILED.code
         }
-        markFailedAndDeleteStaging(uploadId, session.stagingObjectKey, mappedCode)
+        markFailedAndDeleteStaging(uploadId, session.stagingObjectKey, mappedCode) { true }
     }
 
-    private fun markFailedAndDeleteStaging(uploadId: UUID, stagingKey: String, errorCode: String) {
-        transactions.execute {
-            val current = sessions.findById(uploadId).orElse(null) ?: return@execute
-            if (current.status == PhotoUploadSessionStatus.PROCESSING) {
-                current.markFailed(errorCode, clock.instant())
-            }
+    private fun markFailedAndDeleteStaging(
+        uploadId: UUID,
+        stagingKey: String,
+        errorCode: String,
+        lockAttempt: () -> Boolean
+    ) {
+        val failed = transactions.execute {
+            if (!lockAttempt()) return@execute false
+            val current = sessions.findById(uploadId).orElse(null) ?: return@execute false
+            if (current.status != PhotoUploadSessionStatus.PROCESSING) return@execute false
+            current.markFailed(errorCode, clock.instant())
+            true
         }
-        storage.deleteStaging(stagingKey)
+        if (failed == true) deleteStaging(stagingKey)
+    }
+
+    private fun deleteStaging(stagingKey: String) {
+        metrics.cleanup { storage.deleteStaging(stagingKey) }
     }
 
     private fun toCommand(session: PhotoUploadSession) = PhotoUploadCommand(

@@ -47,6 +47,12 @@ PENDING ─ 점유 ─▶ RUNNING ─ 성공 ─▶ SUCCEEDED
 
 ## 실행기
 
+등록 트랜잭션 커밋 직후와 정기 조회 때 같은 실행기를 깨운다. 각 스레드는 처리 직전에 한 건씩
+점유한다. 첫 점유에 성공하면 다음 스레드를 깨우며 한 번에 최대 `batch-size`건을 처리한 뒤
+남은 작업을 다시 확인한다. 실행기 큐에는 깨우기 요청만 두며 실제 작업은 DB에 남는다.
+완료 순서를 보장하지 않는다. 스레드 수는 설정값과 최대 힙별 상한 중 작은 값이다.
+768MiB 미만은 2개, 1536MiB 미만은 6개, 그 이상은 8개로 제한한다.
+
 - 설정한 주기마다 실행 가능한 작업을 가져온다. 대상은 `PENDING`이고 `next_attempt_at`이 지난 작업과,
   `RUNNING`이고 `lease_until`이 지난 작업이다.
 - 가져오는 조회는 `FOR UPDATE SKIP LOCKED`를 사용한다. 여러 서버나 여러 실행기가 동시에 돌아도 같은 작업을
@@ -70,6 +76,7 @@ PENDING ─ 점유 ─▶ RUNNING ─ 성공 ─▶ SUCCEEDED
 | `async-job.retry.base-seconds` | 10 |
 | `async-job.worker.lease-seconds` | 300 |
 | `async-job.worker.poll-interval-ms` | 2000 |
+| `async-job.worker.parallelism` | 7 |
 | `async-job.worker.batch-size` | 10 |
 | `async-job.worker.enabled` | `true` (테스트 프로필은 `false`) |
 
@@ -78,6 +85,7 @@ PENDING ─ 점유 ─▶ RUNNING ─ 성공 ─▶ SUCCEEDED
 ## 사진 업로드 작업
 
 1. 앱이 임시 JPEG를 PUT한 뒤 단건·일괄 `complete`에서 서버가 R2 HEAD로 객체를 확인한다.
+   일괄 확인은 서버 인스턴스당 최대 6건을 병렬로 실행하고 응답 순서는 유지한다.
    세션을 `PRESIGNED`에서 `PROCESSING`으로 바꾸는 트랜잭션에서 `uploadId`를 대상으로
    `PHOTO_UPLOAD_PROCESS`를 등록한다. 응답은 변환이나 최종 PUT을 기다리지 않는다.
    `complete`가 누락돼도 세션 정리기가 유효한 임시 객체를 확인하면 같은 작업을 등록할 수 있다.
@@ -86,7 +94,8 @@ PENDING ─ 점유 ─▶ RUNNING ─ 성공 ─▶ SUCCEEDED
    생성해 R2에 PUT한다. 성공하면 세션에 사진 ID와 결과를 기록하고 `READY`로 바꾼다.
 3. 입력 오류는 재시도 없이 세션을 `FAILED`로 바꾸고 처리기가 정상 반환한다. 저장소 오류는
    실행기에 전달해 재시도하며 최종 실패 시 세션을 `FAILED`로 바꾼다. 세션이 성공 또는
-   실패로 끝나면 임시 객체 삭제를 시도한다.
+   실패로 끝나면 임시 객체 삭제를 시도한다. 처리기가 세션을 확정할 때는 같은 트랜잭션에서 작업 행을
+   잠그고 현재 시도인지 확인한다. 재점유된 뒤 이전 시도가 돌아오면 상태 변경과 임시 객체 삭제를 건너뛴다.
 
 ## 사진 처리 상태 전이
 
@@ -115,3 +124,12 @@ PENDING ─ 점유 ─▶ RUNNING ─ 성공 ─▶ SUCCEEDED
 - 점유 만료 작업의 재점유와 최대 횟수 도달 시 `FAILED`, 늦은 이전 시도의 결과 무시
 - 트랜잭션 없는 등록 거부, 롤백 시 작업 미생성
 - 사진 상태 전이 규칙과 반복·삭제된 사진 처리
+
+
+### 사진 처리 시간 관측
+
+`async.job.active`는 처리 중인 작업 수, `async.job.queue.wait`는 실행 가능 시각부터 점유까지의 시간이다.
+`photo.upload.stage`의 `stage`별로 R2 확인·읽기(`r2_head`, `r2_read`), `jpeg_decode`, `fingerprint`,
+`quality`, `webp`, `r2_write_original`, `r2_write_thumbnail`, `cleanup`, `processing`을 측정한다.
+병렬 PUT 시간은 합산하지 않는다. 성공 시 `processing_to_ready`와 `session_to_ready`는 사진별 경과 시간이다.
+20장 전체 시간은 첫 세션 생성부터 마지막 READY까지 별도로 측정한다.

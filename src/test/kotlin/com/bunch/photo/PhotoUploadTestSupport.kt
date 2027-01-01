@@ -1,6 +1,7 @@
 package com.bunch.photo
 
 import com.bunch.bunch.BunchIntegrationSupport
+import com.bunch.global.image.EncodedPhotoPair
 import com.bunch.global.image.PhotoImage
 import com.bunch.global.image.PhotoImageStorage
 import com.bunch.global.image.StoredImage
@@ -50,9 +51,7 @@ abstract class PhotoUploadTestSupport : BunchIntegrationSupport() {
         jdbc.update("DELETE FROM image_assets WHERE object_key LIKE 'photos/test-%/original.jpg'")
     }
 
-    // Mockito's any() returns null, which a non-null Kotlin parameter would reject.
-    protected fun anyImage(): PhotoImage =
-        ArgumentMatchers.any(PhotoImage::class.java) ?: PhotoImage(ByteArray(0), 1, 1)
+    protected fun anyImage(): EncodedPhotoPair? = ArgumentMatchers.nullable(EncodedPhotoPair::class.java)
 
     protected fun bunchWithOwner(): Pair<Long, Long> {
         val ownerId = member()
