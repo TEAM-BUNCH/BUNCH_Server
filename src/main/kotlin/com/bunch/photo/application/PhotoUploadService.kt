@@ -66,12 +66,21 @@ class PhotoUploadService(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val transaction = TransactionTemplate(transactionManager)
 
-    fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult {
+    fun upload(
+        command: PhotoUploadCommand,
+        image: PhotoImage,
+        onResult: (PhotoUploadResult) -> Unit = {}
+    ): PhotoUploadResult {
+        // Session completion must commit or roll back together with the photo or uploader join.
+        fun precheck(hash: String, fingerprint: Long?) = transaction.execute {
+            beforeUpload(command, hash, fingerprint)?.also(onResult)
+        }
+
         validateCommand(command)
         val hash = Sha256.hex(image.bytes)
         // Exact file matches can short-circuit before decoding. Original hashes also need a visual check.
         if (command.originalFileHash == null) {
-            transaction.execute { beforeUpload(command, hash, null) }?.let { return it }
+            precheck(hash, null)?.let { return it }
         }
         val pixelCount = image.width.toLong() * image.height
         val (pair, fingerprint, quality) = ImageDecodeLimiter.withPermit(pixelCount) {
@@ -82,7 +91,7 @@ class PhotoUploadService(
             }
             val fingerprint = metrics.fingerprint { ImageFingerprint.of(pixels) }
             if (command.originalFileHash != null) {
-                transaction.execute { beforeUpload(command, hash, fingerprint) }?.let { return it }
+                precheck(hash, fingerprint)?.let { return it }
             }
             val quality = metrics.quality { imageQuality.gradeOf(imageQuality.measure(pixels)) }
             val pair = try {
@@ -95,11 +104,13 @@ class PhotoUploadService(
         if (pair == null && command.originalFileHash != null) {
             // Strict storage validation can reject a JPEG that still has a readable legacy fingerprint.
             val legacy = metrics.fingerprint { ImageFingerprint.of(image.bytes) }
-            transaction.execute { beforeUpload(command, hash, legacy) }?.let { return it }
+            precheck(hash, legacy)?.let { return it }
         }
         val file = storage.upload(pair)
         val result = try {
-            transaction.execute<PhotoUploadResult> { saveUpload(command, image, hash, file, fingerprint, quality) }!!
+            transaction.execute {
+                saveUpload(command, image, hash, file, fingerprint, quality).also(onResult)
+            }!!
         } catch (ex: Exception) {
             discardUnlessSaved(file)
             throw ex

@@ -64,16 +64,17 @@ class PhotoUploadMetricsTest {
         val command = PhotoUploadCommand(session.bunchId, session.memberId, session.uploadBatchId)
         `when`(storage.readStaging(session.stagingObjectKey, session.contentLength.toInt())).thenReturn(bytes)
         `when`(storage.inspectBytes(bytes, session.contentType)).thenReturn(image)
-        `when`(upload.upload(command, image)).thenReturn(PhotoUploadResult(7, PhotoUploadKind.STORED))
+        val expected = org.mockito.ArgumentMatchers.eq(command) ?: command
+        val input = org.mockito.ArgumentMatchers.eq(image) ?: image
+        val callback = org.mockito.ArgumentMatchers.any<(PhotoUploadResult) -> Unit>() ?: { _: PhotoUploadResult -> }
+        `when`(upload.upload(expected, input, callback)).thenAnswer { invocation ->
+            val finish = invocation.getArgument<(PhotoUploadResult) -> Unit>(2)
+            PhotoUploadResult(7, PhotoUploadKind.STORED).also(finish)
+        }
         val handler = handler()
-        handler.handle(session.id.toString()) { false }
-        assertEquals(PhotoUploadSessionStatus.PROCESSING, session.status)
-        assertEquals(0L, timer("cleanup").count())
         repeat(2) { handler.handle(session.id.toString()) { true } }
 
-        assertEquals(2L, timer("processing").count())
-        assertEquals(2L, timer("r2_read").count())
-        for (stage in listOf("cleanup", "processing_to_ready", "session_to_ready")) {
+        for (stage in listOf("processing", "r2_read", "cleanup", "processing_to_ready", "session_to_ready")) {
             assertEquals(1L, timer(stage).count(), stage)
         }
         assertEquals(15.0, timer("processing_to_ready").totalTime(TimeUnit.SECONDS))

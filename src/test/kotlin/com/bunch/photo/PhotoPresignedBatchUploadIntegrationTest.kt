@@ -5,6 +5,7 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageObjectKeys
 import com.bunch.global.image.R2TestServer
 import com.bunch.global.image.WebpEncoder
+import com.bunch.photo.application.PhotoUploadAsyncJobHandler
 import com.bunch.global.job.AsyncJobTrigger
 import com.bunch.global.job.AsyncJobWorker
 import com.bunch.global.job.workerSlots
@@ -522,6 +523,32 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             .path("uploads")
         assertThat(retryRes[0].path("status").asText()).isEqualTo("PROCESSING")
         assertThat(retryRes[1].path("status").asText()).isEqualTo("READY")
+    }
+
+    @Test
+    fun `superseded attempt rolls back photo and keeps staging for current worker`(
+        @Autowired handler: PhotoUploadAsyncJobHandler
+    ) {
+        val (owner, bunch) = bunchWithOwner()
+        val bytes = gradientJpeg(120, 90, true, 0.85f)
+        val signed = presignBatch(owner, bunch, UUID.randomUUID(), listOf(BatchItem("a", bytes)))
+            .andReturn().data().path("results")[0]
+        val id = UUID.fromString(signed.path("uploadId").asText())
+        assertThat(putToR2(signed.path("presignedUrl").asText(), signed.path("headers"), bytes).statusCode())
+            .isEqualTo(200)
+        completeBatch(owner, bunch, listOf(id)).andExpect(status().isOk)
+
+        org.junit.jupiter.api.assertThrows<IllegalStateException> { handler.handle(id.toString()) { false } }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM photos WHERE bunch_id = ?", Int::class.java, bunch))
+            .isZero()
+        assertThat(r2.objects.keys.toList()).containsExactly("/bunch-test/staging/photos/$id.jpg")
+        assertThat(getStatuses(owner, bunch, listOf(id)).andReturn().data().path("uploads")[0].path("status").asText())
+            .isEqualTo("PROCESSING")
+
+        assertThat(asyncJobWorker.runOnce(Instant.now().plusSeconds(1))).isEqualTo(1)
+        assertThat(getStatuses(owner, bunch, listOf(id)).andReturn().data().path("uploads")[0].path("status").asText())
+            .isEqualTo("READY")
+        assertThat(r2.objects).hasSize(2)
     }
 
     private data class BatchItem(

@@ -44,7 +44,8 @@ class PhotoUploadAsyncJobHandler(
     private fun process(session: PhotoUploadSession, lockAttempt: () -> Boolean) {
         val uploadId = session.id
         val command = toCommand(session)
-        val result = try {
+        val processingAt = session.updatedAt
+        try {
             if (session.contentLength !in 1..PhotoImageStorage.MAX_BYTES.toLong()) {
                 throw BusinessException(ErrorCode.INVALID_INPUT)
             }
@@ -56,7 +57,12 @@ class PhotoUploadAsyncJobHandler(
                     throw BusinessException(ErrorCode.INVALID_INPUT)
                 }
                 val image = storage.inspectBytes(bytes, session.contentType)
-                photoUpload.upload(command, image)
+                photoUpload.upload(command, image) { result ->
+                    check(lockAttempt()) { "Photo upload attempt superseded" }
+                    val current = sessions.findById(uploadId).orElseThrow()
+                    check(current.status == PhotoUploadSessionStatus.PROCESSING)
+                    current.markReady(result.photoId, result.kind, clock.instant())
+                }
             }
         } catch (ex: BusinessException) {
             if (ex.errorCode == ErrorCode.PHOTO_IMAGE_STORAGE_FAILED) throw ex
@@ -64,17 +70,7 @@ class PhotoUploadAsyncJobHandler(
             return
         }
 
-        val processingAt = session.updatedAt
-        val readyAt = transactions.execute {
-            if (!lockAttempt()) return@execute null
-            val current = sessions.findById(uploadId).orElse(null) ?: return@execute null
-            if (current.status != PhotoUploadSessionStatus.PROCESSING) return@execute null
-            val now = clock.instant()
-            current.markReady(result.photoId, result.kind, now)
-            now
-        }
-        if (readyAt == null) return
-        metrics.recordReady(session.createdAt, processingAt, readyAt)
+        metrics.recordReady(session.createdAt, processingAt, clock.instant())
         deleteStaging(session.stagingObjectKey)
     }
 
