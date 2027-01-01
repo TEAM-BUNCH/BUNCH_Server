@@ -208,6 +208,7 @@ DB_URL=jdbc:postgresql://localhost:5432/bunch_test ./gradlew clean build
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` |
 | `REDIS_PASSWORD` / `REDIS_SSL_ENABLED` | Redis 비밀번호 / TLS 사용 여부 (`빈 값` / `false`) |
 | `POSTGRES_DB` | Compose 최초 DB / `bunch` |
+| `BUNCH_COMMENT_KNOCK_ENABLED` | 수동 노크 GET·POST 허용. 기본 `false`(404). [V83 활성화·롤백 절차](docs/operations/deployment.md#v83-노크) 확인 후 사용 |
 | `BUNCH_WS_ALLOWED_ORIGINS` | STOMP WebSocket을 허용할 브라우저 Origin 목록(쉼표 구분) / `http://localhost:3000` |
 | `PROFANITY_DICTIONARY_PATH` | 외부 금칙어 JSON 경로. 비우면 번들 사전 사용 / 빈 값 |
 

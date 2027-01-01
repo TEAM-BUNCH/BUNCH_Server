@@ -9,6 +9,7 @@ enum class PushCategory(val types: Set<NotificationType>) {
             NotificationType.DRAFT_PARTICIPANT_ADDED,
             NotificationType.DRAFT_ACTIVITY,
             NotificationType.COMMENT_REMINDER,
+            NotificationType.COMMENT_KNOCK,
             NotificationType.DRAFT_PARTICIPANT_REMOVED,
             NotificationType.DRAFT_READY_TO_PUBLISH,
             NotificationType.DRAFT_PARTICIPANTS_INSUFFICIENT,

@@ -54,6 +54,9 @@ class BundleRequest(
     @Column(nullable = false)
     val revision: Long,
 
+    @Column(name = "knock_result", columnDefinition = "text")
+    val knockResult: String? = null,
+
     @Column(name = "created_at", nullable = false)
     val createdAt: Instant = Instant.now()
 )

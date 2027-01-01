@@ -11,6 +11,9 @@ import com.bunch.bundle.domain.BundleCommentRepository
 import com.bunch.bundle.domain.BundleParticipant
 import com.bunch.bundle.domain.BundleParticipantRepository
 import com.bunch.bundle.domain.BundleRepository
+import com.bunch.bundle.api.dto.BundleActor
+import com.bunch.bundle.api.dto.BundleTextRequest
+import com.bunch.bundle.application.BundleService
 import com.bunch.bundle.domain.BundleStatus
 import com.bunch.notification.domain.NotificationType
 import com.bunch.notification.domain.NotificationTargetKind
@@ -41,6 +44,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Clock
 import java.time.Duration
@@ -67,7 +71,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var devices: PushDeviceRepository
 
-    @Autowired
+    @MockitoSpyBean
     private lateinit var cipher: DeviceTokenCipher
 
     @Autowired
@@ -75,6 +79,9 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var bundles: BundleRepository
+
+    @Autowired
+    private lateinit var bundleService: BundleService
 
     @Autowired
     private lateinit var participants: BundleParticipantRepository
@@ -360,8 +367,60 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
-    fun `completed comment reminder is cancelled before APNs`() {
-        val job = fixture(type = NotificationType.COMMENT_REMINDER) { memberId, bunchId ->
+    fun `comment committed after reservation skips knock before provider send`() {
+        val job = knockAfterReminderCancellation()
+        respond(job, ApnsResponse(200, null))
+        val bytes = devices.findById(requireNotNull(job.deviceId)).orElseThrow().tokenCiphertext
+        org.mockito.Mockito.doAnswer { call ->
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+            assertThat(jobs.findById(job.id).orElseThrow().attempts).isEqualTo(1)
+            bundleService.comment(
+                BundleActor(job.recipientMemberId, "knock-test"), requireNotNull(job.bunchId),
+                (job.payload.target.getValue("bundleId") as Number).toLong(),
+                BundleTextRequest("작성", 0, BundleStatus.DRAFT), "write"
+            )
+            call.callRealMethod()
+        }.`when`(cipher).decrypt(bytes)
+
+        assertThat(worker.runOnce()).isZero()
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        org.mockito.Mockito.verify(apns, org.mockito.Mockito.only()).configured()
+    }
+
+    @Test
+    fun `writing then clearing cancels the old knock even after automatic reminders were disabled`() {
+        val job = knockAfterReminderCancellation()
+        val actor = BundleActor(job.recipientMemberId, "knock-test")
+        val id = (job.payload.target.getValue("bundleId") as Number).toLong()
+        val bunchId = requireNotNull(job.bunchId)
+        bundleService.comment(actor, bunchId, id, BundleTextRequest("작성", 0, BundleStatus.DRAFT), "write")
+        bundleService.comment(actor, bunchId, id, BundleTextRequest("", 1, BundleStatus.DRAFT), "clear")
+
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(worker.runOnce()).isZero()
+    }
+
+    @Test
+    fun `new knock on a blank comment ignores automatic reminder cancellation`() {
+        val job = knockAfterReminderCancellation()
+        respond(job, ApnsResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+    }
+
+    private fun knockAfterReminderCancellation() =
+        fixture(type = NotificationType.COMMENT_KNOCK) { memberId, bunchId ->
+            val bundle = bundles.saveAndFlush(Bundle(bunchId = bunchId, createdBy = memberId, createdAt = now, updatedAt = now))
+            participants.saveAndFlush(
+                BundleParticipant(bundleId = bundle.id, memberId = memberId, remindersCancelledAt = now)
+            )
+            mapOf("kind" to NotificationTargetKind.DRAFT.name, "bunchId" to bunchId, "bundleId" to bundle.id)
+        }
+
+    @ParameterizedTest
+    @EnumSource(NotificationType::class, names = ["COMMENT_REMINDER", "COMMENT_KNOCK"])
+    fun `completed comment cancels the push before APNs`(type: NotificationType) {
+        val job = fixture(type = type) { memberId, bunchId ->
             val bundle = bundles.saveAndFlush(Bundle(bunchId = bunchId, createdBy = memberId))
             participants.saveAndFlush(BundleParticipant(bundleId = bundle.id, memberId = memberId))
             comments.saveAndFlush(

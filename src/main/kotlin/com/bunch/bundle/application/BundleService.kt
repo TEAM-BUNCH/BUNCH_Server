@@ -297,7 +297,7 @@ class BundleService(
             if (value.isNotBlank()) {
                 participants.findByBundleIdAndMemberId(id, actor.memberId)?.let {
                     if (it.remindersCancelledAt == null) it.remindersCancelledAt = clock.instant()
-                    pushJobs.cancelCommentReminderForMember(id, actor.memberId)
+                    pushJobs.cancelCommentPromptsForMember(id, actor.memberId)
                 }
             }
             notifyReady(bundle, actor.memberId)
@@ -599,7 +599,7 @@ class BundleService(
         val row = participants.findByBundleIdAndMemberId(bundle.id, memberId) ?: return
         publishPreparations.invalidateParticipantSnapshots(bundle.id, memberId)
         val dictionary = profanity.current()
-        pushJobs.cancelCommentReminderForMember(bundle.id, memberId)
+        pushJobs.cancelCommentPromptsForMember(bundle.id, memberId)
         participants.delete(row)
         comments.findByBundleIdAndMemberId(bundle.id, memberId)?.let(comments::delete)
         participants.flush()

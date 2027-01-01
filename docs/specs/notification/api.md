@@ -47,8 +47,8 @@ kind 호환 값은 `BUNCH_HOME`, `MEMBERS`, `ROLE_PERMISSIONS`, `DRAFT`, `DRAFT_
 
 ## 2. type 호환성
 
-wire enum의 번호와 이름은 저장 계약과 동일하다. 실제 inbox 생산자는 1~7, 9~13, 16~19다.
-14·15는 이탈·삭제의 detached push만 저장한다. 8·20·21은 별도 후보/피드 생산자가 없어 enum/storage 호환만 유지한다.
+wire enum의 번호와 이름은 저장 계약과 동일하다. 실제 inbox 생산자는 1~7, 10~13, 16~21과 활성화된 27번이다.
+14·15는 이탈·삭제의 detached push만 저장한다. 8·9는 저장 호환만 유지한다.
 
 전체 enum 표는 [저장 계약의 type 호환성](storage.md#type과-target-호환성)을 따른다.
 
@@ -97,7 +97,7 @@ open은 `{bunchId}` inbox 범위와 `{notificationId}` persisted inbox ID로 해
 문맥의 멤버 접근 flag(`canViewMembers`)가 허용될 때만 최소 멤버 목록을 연다. 역할 안내·초안
 목록 target은 현재 번치 소속을 확인하고, ROLE_PERMISSIONS는 별도 조회 API 없이 여는 static
 target이다.
-초안 target은 현재 DRAFT이고 참여 중인지, 번들 target은 현재 공개 상태인지 다시 확인한다.
+초안 알림 1·2·3·5·6번과 [27번 노크](../bundle/knocks.md)는 현재 번치 멤버가 초안 참여에서 빠져도 미발행 초안을 보기 전용으로 열 수 있다. 이때 내 코멘트로 스크롤하지 않는다. 편집 권한은 변경되지 않는다. 번들 target은 현재 공개 상태인지 다시 확인한다.
 초안 target의 번들이 그 사이 발행됐고 번치 소속 회원이 볼 수 있으면(5.12.2), `available:true`와 원래 `target`에
 `publishedDraft: {bundleId, publisherNickname}`를 더해 반환한다. 앱은 이 값이 있으면 편집 대신 「번들이 업로드됐어요」
 안내 뒤 번들 상세로 보낸다. 그 밖의 응답에는 `publishedDraft` 필드가 없다. 삭제·숨김·권한 없음은 그대로 `available:false`다.

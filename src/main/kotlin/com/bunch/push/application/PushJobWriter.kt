@@ -105,8 +105,8 @@ class PushJobWriter(
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    fun cancelCommentReminderForMember(bundleId: Long, memberId: Long) {
-        jobs.cancelPendingCommentReminderForMember(bundleId, memberId, COMMENT_COMPLETED_OR_LEFT)
+    fun cancelCommentPromptsForMember(bundleId: Long, memberId: Long) {
+        jobs.cancelPendingCommentPromptsForMember(bundleId, memberId, COMMENT_COMPLETED_OR_LEFT)
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

@@ -46,7 +46,7 @@ topic과 endpoint는 서버 설정을 사용하며 앱이 지정하지 않는다
 
 | 카테고리 | 화면 제목(7.3.3) | 알림 번호 | 알림 종류 |
 | --- | --- | --- | --- |
-| `BUNDLE_NEWS` | 번들 소식 | 1~8 | `DRAFT_PARTICIPANT_ADDED`, `DRAFT_ACTIVITY`, `COMMENT_REMINDER`, `DRAFT_PARTICIPANT_REMOVED`, `DRAFT_READY_TO_PUBLISH`, `DRAFT_PARTICIPANTS_INSUFFICIENT`, `BUNDLE_PUBLISHED`, `CANDIDATE_CREATED` |
+| `BUNDLE_NEWS` | 번들 소식 | 1~8, 27 | `COMMENT_KNOCK`, `DRAFT_PARTICIPANT_ADDED`, `DRAFT_ACTIVITY`, `COMMENT_REMINDER`, `DRAFT_PARTICIPANT_REMOVED`, `DRAFT_READY_TO_PUBLISH`, `DRAFT_PARTICIPANTS_INSUFFICIENT`, `BUNDLE_PUBLISHED`, `CANDIDATE_CREATED` |
 | `MEMBER_ROLE` | 멤버 및 권한 소식 | 10~13 | `MEMBER_JOINED`, `CO_OWNER_GRANTED`, `CO_OWNER_REVOKED`, `OWNER_TRANSFERRED` |
 | `FOLLOW` | 팔로우 | 17~19 | `BUNCH_FOLLOWED`, `FOLLOW_REQUESTED`, `FOLLOW_REQUEST_APPROVED` |
 | `REACTION` | 좋아요 및 댓글 | 20~22 | `SOCIAL_COMMENT_CREATED`(20·22), `BUNDLE_LIKED` |
@@ -128,8 +128,8 @@ V70은 `bunch_suspensions.release_notified_at`과 `member_suspensions.release_no
 `(recipient_member_id, device_id, dedupe_key)` 유일성으로 **outbox 작업 중복 등록 방지**를 보장한다.
 이는 작업 등록의 중복 방지이며, APNs 응답 유실·프로세스 중단 시 재시도에 따른 APNs 최종 수신의 exactly-once와는 다르다.
 공동 관리자/인계(11~13)와 공개 전환(16)은 각 기능의 실제 notification 저장 지점에 연결했다.
-현재 연결은 번들·리마인드·참여·역할·이탈·삭제·공개 전환·팔로우(1~7/9~19)다.
-전체 21종 중 별도 생산자가 없는 아래 세 종류를 완료로 표시하지 않는다.
+현재 연결은 번들·리마인드·참여·역할·이탈·삭제·공개 전환·팔로우(1~7/9~19)와 노크(27)다.
+기존 21종 중 별도 생산자가 없는 아래 세 종류를 완료로 표시하지 않는다.
 후보(8), 소셜 댓글·좋아요(20/21)는 별도 업무 생산자 연계가 남는다.
 
 ## 전송·취소
@@ -150,6 +150,9 @@ V70은 `bunch_suspensions.release_notified_at`과 `member_suspensions.release_no
 번치 푸시의 현재 활성 번치 소속 검사는 유지한다.
 로그아웃(`logoutSession`)·탈퇴(`removeAllOf`)·기기 재귀속(`register`)은 기존처럼 기기 삭제/교체와 pending job 취소를 수행하므로
 해제된 세션이나 다른 회원에게 오발송하지 않는다. 일반 푸시의 Redis 세션 검사와 REST·로그인·재발급 차단은 그대로 유지한다.
+[노크](../bundle/knocks.md) 푸시 제목은 「[{번치 이름}] 똑똑~{보낸 사람 닉네임}님이 노크했어요」이며 본문은 Inbox와 같다. 작성 완료 후에는 아직 보내지 않은 노크 푸시만 생략한다. Inbox와 12시간 제한은 유지한다.
+노크는 예약 커밋 후 외부 호출 직전에도 같은 시도 번호와 PENDING 상태를 다시 확인한다.
+최종 확인 이후 외부 전송과 동시에 일어난 취소는 이미 시작한 전송을 회수할 수 없다.
 코멘트 작성 완료·초안 참여 제외·발행·삭제 때 pending reminder를 업무와 함께 취소하고 worker도 현재 상태를 재검사한다.
 프로세스 중단·응답 유실 시 재전송 가능성이 있으므로 정확히 한 번의 최종 전달을 보장하지 않는다.
 

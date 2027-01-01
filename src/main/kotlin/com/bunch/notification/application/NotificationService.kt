@@ -118,7 +118,7 @@ class NotificationService(
             NotificationTargetKind.DRAFT_LIST -> hasMembership(memberId, target.bunchId)
             NotificationTargetKind.DRAFT -> {
                 draftBundle != null && draftBundle.bunchId == target.bunchId &&
-                    draftBundle.status == BundleStatus.DRAFT && access.isParticipant(memberId, draftBundle.id)
+                    draftBundle.status == BundleStatus.DRAFT
             }
             NotificationTargetKind.BUNDLE,
             NotificationTargetKind.BUNDLE_COMMENTS -> {

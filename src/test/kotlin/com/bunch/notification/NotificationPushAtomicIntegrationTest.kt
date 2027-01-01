@@ -3,6 +3,8 @@ package com.bunch.notification
 import com.bunch.bunch.BunchIntegrationSupport
 import com.bunch.bunch.domain.BunchRepository
 import com.bunch.bundle.domain.BundleStatus
+import com.bunch.bundle.api.dto.CommentKnockRequest
+import com.bunch.bundle.application.CommentKnockService
 import com.bunch.bundle.api.dto.BundleActor
 import com.bunch.bundle.api.dto.BundlePhotoChangesRequest
 import com.bunch.bundle.api.dto.CreateBundleRequest
@@ -28,7 +30,7 @@ import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import java.util.UUID
 
-@SpringBootTest
+@SpringBootTest(properties = ["bunch.comment-knock.enabled=true"])
 @ActiveProfiles("test")
 class NotificationPushAtomicIntegrationTest : BunchIntegrationSupport() {
     @Autowired
@@ -73,6 +75,36 @@ class NotificationPushAtomicIntegrationTest : BunchIntegrationSupport() {
         jdbc.update("DELETE FROM photos")
         assetIds.forEach { jdbc.update("DELETE FROM image_assets WHERE id = ?", it) }
         assetIds.clear()
+    }
+
+    @Autowired
+    private lateinit var knocks: CommentKnockService
+
+    @Test
+    fun `knock outbox failure rolls back cooldown and replay and retry delivers once`() {
+        val owner = member()
+        val guest = member()
+        val bunch = create(owner).id
+        join(guest, issue(owner, bunch))
+        val draft = bundleService.create(
+            BundleActor(owner, "atomic-owner"), bunch, UUID.randomUUID(),
+            CreateBundleRequest(listOf(photo(bunch, guest)), participantMemberIds = listOf(guest))
+        )
+        device(guest)
+        val key = UUID.randomUUID()
+        fun send() = knocks.send(owner, bunch, draft.id, key, CommentKnockRequest(listOf(guest)))
+        rejectJobWrites()
+        assertThatThrownBy { send() }.isInstanceOf(RuntimeException::class.java)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM bundle_requests WHERE request_key = ?", Long::class.java, key)).isZero()
+        assertThat(notifications.latestKnocks(draft.id, java.time.Instant.EPOCH)).isEmpty()
+        allowJobWrites()
+        assertThat(send()).isEqualTo(send())
+        val row = notifications.latestKnocks(draft.id, java.time.Instant.EPOCH).single()
+        assertThat(jdbc.queryForObject(
+            "SELECT count(*) FROM push_jobs WHERE type = 'COMMENT_KNOCK' AND notification_id = ? " +
+                "AND payload ->> 'notificationId' = notification_id::text AND payload -> 'target' ->> 'kind' = 'DRAFT'",
+            Long::class.java, row.id
+        )).isEqualTo(1)
     }
 
     @Test

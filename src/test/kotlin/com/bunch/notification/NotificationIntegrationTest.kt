@@ -117,12 +117,35 @@ class NotificationIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `knock uses latest inbox timestamp and opens for a nonparticipant only with bunch access`() {
+        val owner = member()
+        val bunch = create(owner).id
+        val draft = bundles.saveAndFlush(Bundle(bunchId = bunch, createdBy = owner))
+        transaction.executeWithoutResult {
+            writer.commentKnock(draft, "은우", listOf(owner), "first", now.minusSeconds(43200))
+            writer.commentKnock(draft, "은우", listOf(owner), "second", now)
+        }
+        val knock = notifications.latestKnocks(draft.id, now.minusSeconds(43201)).single()
+        assertThat(knock.createdAt).isEqualTo(now)
+        assertThat(knock.title).isEqualTo("똑똑~은우님이 노크했어요")
+        assertThat(knock.body).isEqualTo("'제목 미정' 번들에 코멘트를 남겨 주세요.")
+        assertThat(notifications.latestKnocks(draft.id, now)).isEmpty()
+        val opened = service.open(owner, bunch, knock.id)
+        assertThat(opened.available).isTrue()
+        assertThat(opened.target?.bundleId).isEqualTo(draft.id)
+        jdbc.update("UPDATE bundles SET status = 'PUBLISHED' WHERE id = ?", draft.id)
+        assertThat(service.open(owner, bunch, knock.id).publishedDraft?.bundleId).isEqualTo(draft.id)
+        jdbc.update("UPDATE bunch_memberships SET status = 'LEFT' WHERE member_id = ?", owner)
+        assertThat(service.open(owner, bunch, knock.id).available).isFalse()
+    }
+
+    @Test
     fun `open rechecks draft participation and publication and keeps read after access disappears`() {
         val owner = member()
         val bunch = create(owner).id
         val draft = bundles.saveAndFlush(Bundle(bunchId = bunch, createdBy = owner))
         val notification = save(owner, bunch, now, NotificationTarget(NotificationTargetKind.DRAFT, bunch, draft.id))
-        assertThat(service.open(owner, bunch, notification.id).available).isFalse()
+        assertThat(service.open(owner, bunch, notification.id).available).isTrue()
         participants.saveAndFlush(BundleParticipant(bundleId = draft.id, memberId = owner))
         assertThat(service.open(owner, bunch, notification.id).available).isTrue()
         jdbc.update("UPDATE bundles SET status = 'PUBLISHED' WHERE id = ?", draft.id)

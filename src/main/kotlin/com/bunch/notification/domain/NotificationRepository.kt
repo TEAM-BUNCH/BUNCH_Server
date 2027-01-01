@@ -14,6 +14,12 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         nativeQuery = true)
     fun redactCommentBody(commentId: Long, body: String): Int
 
+    @Query(value = """SELECT DISTINCT ON (recipient_member_id) * FROM notifications
+        WHERE type = 'COMMENT_KNOCK' AND created_at > :since
+          AND target ->> 'bundleId' = CAST(:bundleId AS text)
+        ORDER BY recipient_member_id, created_at DESC, id DESC""", nativeQuery = true)
+    fun latestKnocks(bundleId: Long, since: Instant): List<Notification>
+
     // Bound the SQL result before applying page offsets, even for an arbitrarily large page value.
     @Query(value = """SELECT * FROM notifications
         WHERE recipient_member_id = :memberId AND bunch_id = :bunchId AND created_at > :cutoff
