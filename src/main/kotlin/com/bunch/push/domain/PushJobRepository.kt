@@ -16,6 +16,8 @@ interface PushJobRepository : JpaRepository<PushJob, UUID> {
           AND payload -> 'target' ->> 'commentId' = CAST(:commentId AS text)""", nativeQuery = true)
     fun redactCommentBody(commentId: Long, body: String): Int
 
+    fun existsByIdAndStatusAndAttempts(id: UUID, status: PushJobStatus, attempts: Int): Boolean
+
     fun existsByRecipientMemberIdAndDeviceIdAndDedupeKey(
         recipientMemberId: Long,
         deviceId: Long,

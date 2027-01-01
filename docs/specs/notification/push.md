@@ -151,6 +151,8 @@ V70은 `bunch_suspensions.release_notified_at`과 `member_suspensions.release_no
 로그아웃(`logoutSession`)·탈퇴(`removeAllOf`)·기기 재귀속(`register`)은 기존처럼 기기 삭제/교체와 pending job 취소를 수행하므로
 해제된 세션이나 다른 회원에게 오발송하지 않는다. 일반 푸시의 Redis 세션 검사와 REST·로그인·재발급 차단은 그대로 유지한다.
 [노크](../bundle/knocks.md) 푸시 제목은 「[{번치 이름}] 똑똑~{보낸 사람 닉네임}님이 노크했어요」이며 본문은 Inbox와 같다. 작성 완료 후에는 아직 보내지 않은 노크 푸시만 생략한다. Inbox와 12시간 제한은 유지한다.
+노크는 예약 커밋 후 외부 호출 직전에도 같은 시도 번호와 PENDING 상태를 다시 확인한다.
+최종 확인 이후 외부 전송과 동시에 일어난 취소는 이미 시작한 전송을 회수할 수 없다.
 코멘트 작성 완료·초안 참여 제외·발행·삭제 때 pending reminder를 업무와 함께 취소하고 worker도 현재 상태를 재검사한다.
 프로세스 중단·응답 유실 시 재전송 가능성이 있으므로 정확히 한 번의 최종 전달을 보장하지 않는다.
 

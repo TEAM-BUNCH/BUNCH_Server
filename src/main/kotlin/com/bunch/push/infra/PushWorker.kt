@@ -25,6 +25,7 @@ import com.bunch.push.domain.PushPreference
 import com.bunch.push.domain.PushPreferenceRepository
 import com.bunch.notification.domain.NotificationTarget
 import org.slf4j.LoggerFactory
+import org.springframework.dao.DataAccessException
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -87,10 +88,17 @@ class PushWorker(
             if (snapshot != null) {
                 // The attempt and next retry time are committed before external HTTP.
                 val result = try {
+                    val token = cipher.decrypt(snapshot.ciphertext)
+                    // A comment can cancel the reserved knock after the transaction commits.
+                    if (snapshot.payload.type == NotificationType.COMMENT_KNOCK &&
+                        !jobs.existsByIdAndStatusAndAttempts(snapshot.jobId, PushJobStatus.PENDING, snapshot.attempt)
+                    ) return@repeat
                     apns.send(
-                        snapshot.environment, snapshot.topic, cipher.decrypt(snapshot.ciphertext),
+                        snapshot.environment, snapshot.topic, token,
                         snapshot.jobId, snapshot.payload, snapshot.expiresAt
                     )
+                } catch (ex: DataAccessException) {
+                    throw ex // Leave the reserved retry intact on DB failure.
                 } catch (_: RuntimeException) {
                     ApnsResponse(400, "ProviderConfigurationFailure")
                 }

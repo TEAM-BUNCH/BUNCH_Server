@@ -44,6 +44,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Clock
 import java.time.Duration
@@ -70,7 +71,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Autowired
     private lateinit var devices: PushDeviceRepository
 
-    @Autowired
+    @MockitoSpyBean
     private lateinit var cipher: DeviceTokenCipher
 
     @Autowired
@@ -363,6 +364,27 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
         assertThat(worker.runOnce()).isZero()
         assertCancelledWithoutProvider(job, "RecipientUnavailable")
+    }
+
+    @Test
+    fun `comment committed after reservation skips knock before provider send`() {
+        val job = knockAfterReminderCancellation()
+        respond(job, ApnsResponse(200, null))
+        val bytes = devices.findById(requireNotNull(job.deviceId)).orElseThrow().tokenCiphertext
+        org.mockito.Mockito.doAnswer { call ->
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+            assertThat(jobs.findById(job.id).orElseThrow().attempts).isEqualTo(1)
+            bundleService.comment(
+                BundleActor(job.recipientMemberId, "knock-test"), requireNotNull(job.bunchId),
+                (job.payload.target.getValue("bundleId") as Number).toLong(),
+                BundleTextRequest("작성", 0, BundleStatus.DRAFT), "write"
+            )
+            call.callRealMethod()
+        }.`when`(cipher).decrypt(bytes)
+
+        assertThat(worker.runOnce()).isZero()
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        org.mockito.Mockito.verify(apns, org.mockito.Mockito.only()).configured()
     }
 
     @Test
