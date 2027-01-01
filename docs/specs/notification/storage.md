@@ -67,7 +67,9 @@ V53은 새 inbox/job을 만들지 않고 JSON wire shape만 보정한다.
 
 아래 21개 값은 wire/DB 호환성을 유지한다. [V83](../../operations/deployment.md#v83-노크)은 27번 `COMMENT_KNOCK`을 Inbox와 PushJob의 허용 타입에 추가한다.
 [노크](../bundle/knocks.md)는 활동 합산 없이 수신자별로 저장한다. 최초 요청 결과와 Inbox 및 해당 PushJob을 같은 트랜잭션에 기록한다. 12시간 판정에 읽음 여부나 목록 표시 상한을 적용하지 않는다.
-`8`, `20`, `21`은 별도 후보/피드 생산자가 없어 저장 호환성만 유지한다. `9`(`CHARACTER_GROWN`)는 뭉치 성장 알림을 더 이상
+`bundle_requests.knock_result`에는 요청 순서대로 최초 결과와 시각을 JSON 문자열로 저장한다.
+기존 행과 다른 작업은 NULL을 허용한다. 재시도도 요청자의 현재 초안 참여 권한을 검사한다.
+`8`은 후보 생산자가 없어 저장 호환성만 유지한다. `9`(`CHARACTER_GROWN`)는 뭉치 성장 알림을 더 이상
 만들지 않으므로(#195) 저장 호환성만 유지하고, 이미 저장된 행은 V51로 삭제했다. 값 자체는 뭉치 단계와 함께 정리한다. `MEMBER_REMOVED`와 `BUNCH_DELETED`는 실제 이탈·삭제에서 inbox 없이 detached push job으로 저장한다.
 
 | 번호 | type | 번호 | type | 번호 | type |

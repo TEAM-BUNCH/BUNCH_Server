@@ -47,8 +47,8 @@ kind 호환 값은 `BUNCH_HOME`, `MEMBERS`, `ROLE_PERMISSIONS`, `DRAFT`, `DRAFT_
 
 ## 2. type 호환성
 
-wire enum의 번호와 이름은 저장 계약과 동일하다. 실제 inbox 생산자는 1~7, 9~13, 16~19다.
-14·15는 이탈·삭제의 detached push만 저장한다. 8·20·21은 별도 후보/피드 생산자가 없어 enum/storage 호환만 유지한다.
+wire enum의 번호와 이름은 저장 계약과 동일하다. 실제 inbox 생산자는 1~7, 10~13, 16~21과 활성화된 27번이다.
+14·15는 이탈·삭제의 detached push만 저장한다. 8·9는 저장 호환만 유지한다.
 
 전체 enum 표는 [저장 계약의 type 호환성](storage.md#type과-target-호환성)을 따른다.
 
