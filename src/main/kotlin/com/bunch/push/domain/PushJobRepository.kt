@@ -39,12 +39,12 @@ interface PushJobRepository : JpaRepository<PushJob, UUID> {
             SET status = 'CANCELLED', last_error_code = :reason
             WHERE status = 'PENDING'
               AND recipient_member_id = :memberId
-              AND type = 'COMMENT_REMINDER'
+              AND type IN ('COMMENT_REMINDER', 'COMMENT_KNOCK')
               AND payload -> 'target' ->> 'bundleId' = CAST(:bundleId AS text)
         """,
         nativeQuery = true
     )
-    fun cancelPendingCommentReminderForMember(bundleId: Long, memberId: Long, reason: String): Int
+    fun cancelPendingCommentPromptsForMember(bundleId: Long, memberId: Long, reason: String): Int
 
     @Modifying
     @Query(
@@ -52,7 +52,7 @@ interface PushJobRepository : JpaRepository<PushJob, UUID> {
             UPDATE push_jobs
             SET status = 'CANCELLED', last_error_code = :reason
             WHERE status = 'PENDING'
-              AND type = 'COMMENT_REMINDER'
+              AND type IN ('COMMENT_REMINDER', 'COMMENT_KNOCK')
               AND payload -> 'target' ->> 'bundleId' = CAST(:bundleId AS text)
         """,
         nativeQuery = true
@@ -67,7 +67,7 @@ interface PushJobRepository : JpaRepository<PushJob, UUID> {
             WHERE status = 'PENDING'
               AND recipient_member_id = :memberId
               AND bunch_id = :bunchId
-              AND type = 'COMMENT_REMINDER'
+              AND type IN ('COMMENT_REMINDER', 'COMMENT_KNOCK')
         """,
         nativeQuery = true
     )

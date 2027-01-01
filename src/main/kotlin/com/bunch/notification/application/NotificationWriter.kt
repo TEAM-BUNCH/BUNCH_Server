@@ -235,6 +235,28 @@ class NotificationWriter(
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    fun commentKnock(
+        bundle: Bundle,
+        actorNickname: String,
+        recipientIds: List<Long>,
+        occurrence: String,
+        now: Instant
+    ) {
+        saveNotifications(recipientIds.distinct().sorted().map { recipientId ->
+            Notification(
+                recipientMemberId = recipientId,
+                bunchId = bundle.bunchId,
+                type = NotificationType.COMMENT_KNOCK,
+                dedupeKey = "COMMENT_KNOCK:${bundle.id}:$occurrence",
+                title = "똑똑~${actorNickname}님이 노크했어요",
+                body = "'${bundle.title.ifBlank { "제목 미정" }}' 번들에 코멘트를 남겨 주세요.",
+                target = NotificationTarget(NotificationTargetKind.DRAFT, bundle.bunchId, bundle.id),
+                createdAt = now
+            )
+        })
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     fun commentReminder(bundle: Bundle, participant: BundleParticipant, hours: Int, now: Instant) {
         bundleNotification(
             bundle, NotificationType.COMMENT_REMINDER, listOf(participant.memberId), null,

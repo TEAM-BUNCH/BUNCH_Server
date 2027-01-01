@@ -167,10 +167,13 @@ class PushWorker(
                 val bundle = bundles.findById(bundleId).orElse(null) ?: return false
                 val participant = participants.findByBundleIdAndMemberId(bundleId, job.recipientMemberId)
                     ?: return false
-                bundle.bunchId == bunchId && bundle.status == BundleStatus.DRAFT &&
-                    (job.type != NotificationType.COMMENT_REMINDER ||
-                        (participant.remindersCancelledAt == null &&
-                            comments.findByBundleIdAndMemberId(bundleId, job.recipientMemberId)?.content?.isBlank() != false))
+                if (bundle.bunchId != bunchId || bundle.status != BundleStatus.DRAFT) return false
+                if (job.type == NotificationType.COMMENT_REMINDER && participant.remindersCancelledAt != null) return false
+                when (job.type) {
+                    NotificationType.COMMENT_REMINDER, NotificationType.COMMENT_KNOCK ->
+                        comments.findByBundleIdAndMemberId(bundleId, job.recipientMemberId)?.content.isNullOrBlank()
+                    else -> true
+                }
             }
             NotificationTargetKind.BUNDLE.name, NotificationTargetKind.BUNDLE_COMMENTS.name -> {
                 val bundleId = (target["bundleId"] as? Number)?.toLong() ?: return false

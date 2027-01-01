@@ -110,6 +110,18 @@ class BundleHttpIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `knock endpoints default to disabled for draft participants`() {
+        val f = fixture(photoCount = 1)
+        val id = createDraft(f.owner, f.bunchId, f.photoIds.single()).path("id").asLong()
+        val path = bundlePath(f.bunchId, id) + "/knocks"
+        mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(f.owner))).andExpect(status().isNotFound)
+        mvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, bearer(f.owner))
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .contentType(MediaType.APPLICATION_JSON).content("""{"memberIds":[1]}"""))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test
     fun `bundle snapshots omit legacy edit leases`() {
         val fixture = fixture(photoCount = 1)
         val created = createDraft(fixture.owner, fixture.bunchId, fixture.photoIds.single())

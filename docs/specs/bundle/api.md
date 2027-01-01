@@ -115,7 +115,7 @@ WS JWT는 60초 이내에 연결 시작에 사용하며 재연결 때 새로 발
 | `Authorization` | `Bearer <access-jwt>` | 모든 REST 요청 | 활성 access 세션과 번치 소속을 확인한다. |
 | `Content-Type` | `application/json` | JSON body가 있는 요청 | DTO로 역직렬화한다. |
 | `X-Request-Id` | UUID | `title`, `visibility`, `date`, `comment`, 참여자 변경, `leave`, 사진 이동·제거, 삭제 | 생략하면 서버가 UUID를 생성한다. 변경 이벤트의 `requestId`로 사용한다. |
-| `Idempotency-Key` | UUID | 생성·사진 구성 변경·발행 | 필수다. 같은 작업의 재시도와 중복 발행을 구분한다. |
+| `Idempotency-Key` | UUID | 생성·사진 구성 변경·발행·[노크 전송](knocks.md) | 필수다. 같은 작업의 재시도와 중복 발행을 구분한다. |
 
 모든 요청의 `BundleActor`는 인증된 `memberId`와 `sessionId`로만 구성한다.
 STOMP의 `connectionId`는 서버가 연결에서 얻으며 client body·header로 받지 않는다.
@@ -196,6 +196,8 @@ ID가 아니라 번들 내부 `BundlePhoto.id`다.
 | `PUT` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/visibility` | `BundleVisibilityRequest` | 선택 `X-Request-Id` | `BundleSnapshot` |
 | `PUT` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/date` | `BundleDateRequest` | 선택 `X-Request-Id` | `BundleSnapshot` |
 | `PUT` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/comments/me` | `BundleTextRequest` | 선택 `X-Request-Id` | `BundleSnapshot` |
+| `GET` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/knocks` | 없음 | 없음 | [노크 대상](knocks.md) |
+| `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/knocks` | `{memberIds}` | `Idempotency-Key` | [대상별 결과](knocks.md) |
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/participants` | `BundleParticipantRequest` | 선택 `X-Request-Id` | `BundleSnapshot` |
 | `DELETE` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/participants/{memberId}` | 없음 | 선택 `X-Request-Id` | `BundleSnapshot` |
 | `POST` | `/api/v1/bunches/{bunchId}/bundles/{bundleId}/leave` | 없음 | 선택 `X-Request-Id` | `BundleSnapshot` 또는 `null` |

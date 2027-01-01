@@ -33,7 +33,7 @@
 | 4.3.1–4.3.9 | 공동 편집·사진·코멘트·공개 범위 | DRAFT-02, DRAFT-03, DRAFT-04, DRAFT-05, DRAFT-06, DRAFT-07, DRAFT-14, DRAFT-15 | [생성·편집·발행](bundle/lifecycle.md) · [REST·STOMP](bundle/api.md) · [제목 병합](bundle/title.md) · [사진 순서](bundle/photo-order.md) |
 | 4.3.10–4.3.12 | 위치·날짜·발행 | DRAFT-17, DRAFT-18, BUNDLE-01 | [장소](bundle/locations.md) · [검색 결과 입력](place/search.md) · [REST·STOMP](bundle/api.md) |
 | 4.3.13–4.3.14 | 편집 신호와 동기화 | DRAFT-08, DRAFT-09, DRAFT-10, DRAFT-12 | [편집 상태](bundle/presence.md) · [권한·날짜 갱신](bundle/refresh.md) |
-| 4.3.15–4.3.17 | 노크 | DRAFT-19, NOTI-01, NOTI-02 | 별도 서버 계약 확인 필요. 기존 리마인드와 구분 |
+| 4.3.15–4.3.17 | 노크 | DRAFT-19, NOTI-01, NOTI-02 | [노크 API·알림 이동](bundle/knocks.md) · [푸시](notification/push.md) |
 
 ### 번치 (메인/상세)
 

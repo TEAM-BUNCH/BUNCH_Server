@@ -86,6 +86,8 @@ reco:
     backfill:
       enabled: ${RECO_COMBINATION_BACKFILL_ENABLED:false}
 bunch:
+  comment-knock:
+    enabled: ${BUNCH_COMMENT_KNOCK_ENABLED:false}
   feed:
     # Bundles between two BUNCH SPOT cards (feed 6.1.5).
     advertisement-interval: ${BUNCH_FEED_ADVERTISEMENT_INTERVAL:4}
