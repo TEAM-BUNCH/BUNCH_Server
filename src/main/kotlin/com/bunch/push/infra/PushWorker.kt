@@ -69,6 +69,7 @@ class PushWorker(
             fcmPoll = Thread.startVirtualThread { pollBatch(FCM) }
         }
         if (apns.configured()) pollBatch(APNS)
+        if (!fcm.configured()) expireDisabledFcm()
     }
 
     @Synchronized
@@ -87,8 +88,16 @@ class PushWorker(
 
     fun runOnce(): Int {
         val ios = if (apns.configured()) runBatch(APNS) else 0
-        val android = if (fcm.configured()) runBatch(FCM) else 0
-        return ios + android
+        if (fcm.configured()) return ios + runBatch(FCM)
+        expireDisabledFcm()
+        return ios
+    }
+
+    private fun expireDisabledFcm() {
+        transactions.executeWithoutResult {
+            jobs.expirePending(FCM, clock.instant())
+            if (!apns.configured()) jobs.deleteFinishedBefore(clock.instant().minus(Duration.ofDays(30)))
+        }
     }
 
     private fun runBatch(providers: List<String>): Int {
@@ -161,7 +170,7 @@ class PushWorker(
             }
         }
         try {
-            job.payload = payloads.fitForDelivery(job.payload)
+            job.payload = payloads.fitForDelivery(job.payload, device.provider)
         } catch (ex: BusinessException) {
             if (ex.errorCode != ErrorCode.INVALID_INPUT) throw ex
             job.status = PushJobStatus.FAILED

@@ -1,5 +1,6 @@
 package com.bunch.push.infra
 
+import com.bunch.push.application.fcmData
 import com.bunch.push.domain.PushProvider
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.jsonwebtoken.Jwts
@@ -125,13 +126,7 @@ class FcmClient internal constructor(
 
     private fun body(attempt: PushAttempt, token: String, now: Instant): ByteArray {
         val payload = attempt.payload
-        val data = buildMap<String, String> {
-            put("eventId", payload.eventId.toString())
-            put("type", payload.type.name)
-            put("target", mapper.writeValueAsString(payload.target))
-            payload.notificationId?.let { put("notificationId", it.toString()) }
-        }
-        val message = linkedMapOf<String, Any>("fid" to token, "data" to data)
+        val message = linkedMapOf<String, Any>("fid" to token, "data" to payload.fcmData(mapper))
         when (attempt.provider) {
             PushProvider.FCM_ANDROID -> {
                 message["notification"] = payload.aps.alert

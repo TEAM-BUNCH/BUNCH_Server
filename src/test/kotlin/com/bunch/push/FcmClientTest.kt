@@ -1,5 +1,7 @@
 package com.bunch.push
 
+import com.bunch.bunch.domain.BunchRepository
+import com.bunch.push.application.PushPayloadFactory
 import com.bunch.notification.domain.NotificationType
 import com.bunch.push.domain.PushAlert
 import com.bunch.push.domain.PushAps
@@ -90,6 +92,30 @@ class FcmClientTest {
         assertThat(message.at("/data/eventId").asText()).isEqualTo(attempt.jobId.toString())
         assertThat(message.at("/data/notificationId").asText()).isEqualTo("801")
         assertThat(f.mapper.readTree(message.at("/data/target").asText()).path("bunchId").asLong()).isEqualTo(7)
+    }
+
+    @Test
+    fun `iOS fits escaped target and merged data at the APNs boundary without changing the link`() = fixture { f ->
+        val factory = PushPayloadFactory(org.mockito.Mockito.mock(BunchRepository::class.java), f.mapper)
+        val attempt = f.attempt(PushProvider.FCM_IOS, notificationId = 801)
+        val payload = attempt.payload.copy(
+            target = attempt.payload.target + ("escaped" to "한글\\\"".repeat(8))
+        )
+        val alert = payload.aps.alert
+        val padding = 4096 - f.mapper.writeValueAsBytes(payload).size
+        val original = payload.copy(aps = payload.aps.copy(alert = alert.copy(body = alert.body + "a".repeat(padding))))
+        assertThat(f.mapper.writeValueAsBytes(original)).hasSize(4096)
+        assertThat(factory.fitForDelivery(original)).isEqualTo(original)
+        val fitted = factory.fitForDelivery(original, PushProvider.FCM_IOS)
+        assertThat(fitted.aps.alert.body).endsWith("…")
+        f.client.send(attempt.copy(payload = fitted), "cAbCdEfGhIjKlMnOpQrS01")
+        val message = f.mapper.readTree(f.sendRequests.remove().body).path("message")
+        val merged = message.at("/apns/payload").deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>()
+        message.path("data").properties().forEach { (key, value) -> merged.set<JsonNode>(key, value) }
+        assertThat(f.mapper.writeValueAsBytes(merged)).hasSize(4096)
+        assertThat(merged.path("notificationId").asText()).isEqualTo("801")
+        assertThat(merged.path("eventId").asText()).isEqualTo(original.eventId.toString())
+        assertThat(f.mapper.readTree(merged.path("target").asText())).isEqualTo(f.mapper.valueToTree<JsonNode>(payload.target))
     }
 
     @Test

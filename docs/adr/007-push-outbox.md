@@ -2,7 +2,7 @@
 
 accepted · dev 반영 2026-11-04 · 기록 2026-12-30
 
-**업무 변경과 함께 발송 대상 기기마다 `push_jobs`에 한 건씩 기록한다.** 커밋이 끝나면 `PushWorker`가 수신 조건을 다시 확인하고 DB 트랜잭션 밖에서 APNs 또는 FCM을 호출한다.
+**업무 변경과 함께 발송 대상 기기마다 `push_jobs`에 한 건씩 기록한다.** 커밋이 끝나면 `PushWorker`가 수신 조건을 다시 확인하고 DB 트랜잭션 밖에서 APNs를 호출한다.
 
 ## 한 번의 가입으로 생기는 두 종류의 기록
 
@@ -52,21 +52,10 @@ APNs가 접수한 뒤 서버가 응답을 기록하지 못하면 같은 작업�
 
 발송 채널이 늘어나면 기기 귀속과 취소 조건, 성공 응답의 의미가 같은지 먼저 확인한다. 이 기준이 다르면 공통 재시도 규칙을 적용해도 되는지 재검토한다.
 
-## 신규 앱의 발송 경로 통일 (#360)
-
-신규 iOS·Android의 서버 발송 경로는 FCM HTTP v1 하나다. [RNFirebase Messaging](https://rnfirebase.io/messaging/usage)이
-[등록 콜백 기반 FID](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)를 지원하므로
-등록 토큰 폴백은 두지 않는다. 기존 배포 iOS 앱의 직접 APNs는 설치별 전환이 끝날 때까지 유지한다.
-V82의 FCM_IOS와 FCM_ANDROID는 표시 형식과 만료 헤더를 구분한다. 환경·프로젝트가 같으면 같은 FID는
-플랫폼과 무관하게 한 기기에만 귀속된다. topic은 기존 APNs 앱 topic 또는 서버 지정 프로젝트 ID다.
-
-기존 JDK HTTP와 JWT, 기기 귀속·취소·만료·접수 규칙을 재사용한다. 저장 payload를 유지해 댓글 가림과
-활동 합산이 양쪽에 반영된다. 발송 직전에만 형식을 바꾸며 FCM 지연이 직접 APNs 폴링을 막지 않도록 분리한다.
-한 설치에서 두 경로로 동시에 보내지 않는다. 전환 전후로 이미 접수된 알림의 도착 순서는 보장할 수 없다.
-[활성화·롤백과 호환 경로 제거 조건](../operations/environments.md#공통-fcm-활성화와-롤백-360)을 따른다.
-
 ## 근거
 
 - [알림 저장 #57](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/57) · [기기별 푸시 #65](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/65) · [카테고리 설정 #120](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/120)
 - [푸시 계약](../specs/notification/push.md) · [알림 저장 계약](../specs/notification/storage.md) · [작업 등록](../../src/main/kotlin/com/bunch/push/application/PushJobWriter.kt) · [전송과 결과 처리](../../src/main/kotlin/com/bunch/push/infra/PushWorker.kt)
 - [가입과 알림의 원자성 테스트](../../src/test/kotlin/com/bunch/notification/NotificationPushAtomicIntegrationTest.kt) · [기기 재등록·취소·재시도 테스트](../../src/test/kotlin/com/bunch/push/PushWorkerIntegrationTest.kt)
+
+후속 제안 · [019. 신규 앱 FCM 발송과 직접 APNs 전환](019-fcm-transition.md)

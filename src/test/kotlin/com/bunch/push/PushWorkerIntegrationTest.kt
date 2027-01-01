@@ -528,6 +528,22 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     }
 
     @Test
+    fun `disabled FCM expires stale jobs without consuming live work even when APNs is off`() {
+        val expired = fixture(createdAt = now.minus(Duration.ofHours(24)), provider = PushProvider.FCM_IOS)
+        val live = fixture(provider = PushProvider.FCM_ANDROID)
+        `when`(apns.configured()).thenReturn(false)
+        assertThat(worker.runOnce()).isZero()
+        val failed = jobs.findById(expired.id).orElseThrow()
+        assertThat(failed.status).isEqualTo(PushJobStatus.FAILED)
+        assertThat(failed.lastErrorCode).isEqualTo("Expired")
+        assertThat(failed.attempts).isZero()
+        assertThat(jobs.findById(live.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
+        respondFcm(live, PushResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(live.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+    }
+
+    @Test
     fun `scheduled APNs polling continues while the FCM request is blocked`() {
         val android = fixture(provider = PushProvider.FCM_ANDROID)
         val entered = CountDownLatch(1)
@@ -545,10 +561,10 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
             assertThat(jobs.findById(ios.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
         } finally {
             release.countDown()
+            val sender = org.springframework.test.util.ReflectionTestUtils.getField(worker, "fcmPoll") as Thread
+            assertThat(sender.join(Duration.ofSeconds(5))).isTrue()
         }
-        org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until {
-            jobs.findById(android.id).orElseThrow().status == PushJobStatus.SENT
-        }
+        assertThat(jobs.findById(android.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
     }
 
     @Autowired

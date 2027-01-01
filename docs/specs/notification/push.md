@@ -63,6 +63,9 @@ Android 인증(#361)과 실기기 통합 검증(#362)은 별도다.
   활성 FCM 등록에 대한 이전 APNs PUT은 400으로 거부한다. 등록 해제 뒤에는 새 등록이 가능하다.
   이미 발송 중인 알림은 회수할 수 없다. 구버전 앱은 아직 전환하지 않은 설치에서 기존 PUT을 계속 사용한다.
 - [HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages)의 message.fid로 발송한다.
+  iOS는 문자열로 변환한 data를 aps와 같은 최상위에 합친 UTF-8 JSON 기준으로 4096바이트를 검사한다.
+  초과하면 본문만 줄이며 메타데이터와 제목만으로 초과해도 해당 작업만 PayloadTooLarge 처리한다.
+  제공자가 이후 추가하는 필드까지 포함한 실제 기기 수신 결과는 별도 검증한다.
   iOS는 apns.payload.aps의 기존 alert와 sound를 유지한다. 현 계약에 badge가 없으므로 0으로 초기화하지 않는다.
   Android는 notification.title/body와 android.ttl을 사용한다. 두 플랫폼 모두 message.data는 문자열 맵이다.
 - 전경 onMessage, 배경 탭 onNotificationOpenedApp, 종료 후 getInitialNotification에서 remoteMessage.data를 읽는다.
@@ -268,7 +271,11 @@ open 응답의 `available`·`target`이 권위 있는 최신 결과이며, unava
 `PUSH_DEVICE_ENCRYPTION_KEY`는 Base64 인코딩한 32-byte AES 키다. APNs는 `APNS_TEAM_ID`, `APNS_KEY_ID`,
 `APNS_PRIVATE_KEY`(PKCS#8 PEM 또는 DER의 Base64), `APNS_SANDBOX_TOPIC`, `APNS_PRODUCTION_TOPIC`을 설정한다.
 키 원문을 저장소에 넣지 않는다. 설정이 빠진 발송사의 작업만 보류한다.
-FCM은 기본 비활성이다. [환경별 설정과 롤백 절차](../../operations/environments.md#공통-fcm-활성화와-롤백-360)를 따른다.
+FCM은 기본 비활성이다. 비활성 중 신규 FID 등록은 막고 기존 기기의 알림은 같은 조건으로 적재한다.
+폴링이 켜져 있으면 두 발송사가 모두 미설정이어도 FCM 작업은 발생 후 24시간에 만료 대상으로 전환한다.
+비활성 중에는 폴링마다 잠기지 않은 만료 작업을 최대 500건씩 발송 시도 없이 FAILED(Expired)로 정리하며, 기한 안에 다시 켜면 수신 조건을 재확인한다.
+전역 스케줄러 중단 중에는 이 처리도 멈춘다.
+[환경별 설정과 롤백 절차](../../operations/environments.md#공통-fcm-활성화와-롤백-360)를 따른다.
 기본 APNs endpoint는 Apple sandbox/production이며 loopback HTTP는 자동 테스트에서만 사용한다.
 기존 `async-job.worker.enabled=false`로 전역 스케줄링을 끄면 테스트는 `runOnce`를 직접 호출한다.
 
