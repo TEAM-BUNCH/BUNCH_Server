@@ -1,14 +1,16 @@
 package com.bunch.global.job
 
 import com.bunch.global.exception.BusinessException
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 @Component
 class AsyncJobWorker(
@@ -22,7 +24,8 @@ class AsyncJobWorker(
     @Value("\${async-job.retry.max-attempts:5}")
     private val maxAttempts: Int,
     @Value("\${async-job.retry.base-seconds:10}")
-    private val retryBaseSeconds: Long
+    private val retryBaseSeconds: Long,
+    registry: MeterRegistry? = null
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val transactions = TransactionTemplate(transactionManager)
@@ -33,83 +36,92 @@ class AsyncJobWorker(
             sameType.single()
         }
 
-    // Scheduling is switched on by SchedulingConfig; without it this method is never called.
-    @Scheduled(fixedDelayString = "\${async-job.worker.poll-interval-ms:2000}")
-    fun poll() {
-        try {
-            runOnce()
-        } catch (ex: Exception) {
-            // Never include the exception message: it may carry URLs or credentials.
-            logger.warn("Async job polling failed: {}", ex.javaClass.simpleName)
-        }
+    private val active = AtomicInteger()
+    private val waitTime = registry?.let {
+        it.gauge("async.job.active", active)
+        Timer.builder("async.job.queue.wait").publishPercentileHistogram().register(it)
     }
 
-    /** Claims due jobs and runs them. [now] is a parameter so tests can move time without sleeping. */
-    fun runOnce(now: Instant = Instant.now()): Int {
-        val result = claim(now)
-        result.expired.forEach { expired ->
-            notifyFinalFailure(expired.jobType, expired.targetKey, LEASE_EXPIRED)
-        }
-        result.claimed.forEach { job ->
+    init {
+        require(batchSize > 0)
+    }
+
+    /** A fixed time keeps retry and lease tests deterministic. Live drains refresh time for each job. */
+    fun runOnce(now: Instant = Instant.now()): Int =
+        processBatch(now, stopping = { false }, onFirstClaim = {}).executed
+
+    internal fun runBatch(stopping: () -> Boolean, onFirstClaim: () -> Unit): Boolean =
+        processBatch(null, stopping, onFirstClaim).full
+
+    private fun processBatch(
+        fixedTime: Instant?,
+        stopping: () -> Boolean,
+        onFirstClaim: () -> Unit
+    ): BatchResult {
+        var executed = 0
+        repeat(batchSize) { index ->
+            if (stopping()) return BatchResult(executed, false)
+            val job = claim(fixedTime ?: Instant.now()) ?: return BatchResult(executed, false)
+            if (index == 0) onFirstClaim()
+            if (job.status == AsyncJobStatus.FAILED) {
+                notifyFinalFailure(job.jobType, job.targetKey, LEASE_EXPIRED)
+                return@repeat
+            }
+
+            executed++
+            waitTime?.record(Duration.between(job.nextAttemptAt, fixedTime ?: Instant.now()))
+            active.incrementAndGet()
             try {
-                execute(job, now)
+                execute(job, fixedTime)
             } catch (ex: Exception) {
                 // The job stays RUNNING and is claimed again after its lease expires.
                 logger.warn(
                     "Async job bookkeeping failed: id={}, type={}, error={}",
-                    job.id,
-                    job.jobType,
-                    ex.javaClass.simpleName
+                    job.id, job.jobType, ex.javaClass.simpleName
                 )
+            } finally {
+                active.decrementAndGet()
             }
         }
-        return result.claimed.size
+        return BatchResult(executed, true)
     }
 
-    private fun claim(now: Instant): ClaimResult {
-        val expired = mutableListOf<ExpiredJob>()
-        val claimed = transactions.execute {
-            jobs.findDueForClaim(now, batchSize).mapNotNull { job ->
-                job.updatedAt = now
-                if (job.attempts >= maxAttempts) {
-                    // The last permitted attempt lost its lease; do not run it a sixth time.
-                    job.status = AsyncJobStatus.FAILED
-                    job.leaseUntil = null
-                    job.lastErrorCode = LEASE_EXPIRED
-                    expired += ExpiredJob(job.jobType, job.targetKey)
-                    null
-                } else {
-                    job.attempts += 1
-                    job.status = AsyncJobStatus.RUNNING
-                    job.leaseUntil = now.plusSeconds(leaseSeconds)
-                    ClaimedJob(job.id, job.jobType, job.targetKey, job.attempts)
-                }
-            }
-        } ?: emptyList()
-        return ClaimResult(claimed, expired)
+    private fun claim(now: Instant): AsyncJob? = transactions.execute {
+        val job = jobs.findDueForClaim(now, 1).firstOrNull() ?: return@execute null
+        job.updatedAt = now
+        if (job.attempts >= maxAttempts) {
+            job.status = AsyncJobStatus.FAILED
+            job.leaseUntil = null
+            job.lastErrorCode = LEASE_EXPIRED
+        } else {
+            job.attempts += 1
+            job.status = AsyncJobStatus.RUNNING
+            job.leaseUntil = now.plusSeconds(leaseSeconds)
+        }
+        job
     }
 
-    private fun execute(job: ClaimedJob, now: Instant) {
+    private fun execute(job: AsyncJob, fixedTime: Instant?) {
         val handler = handlersByType[job.jobType]
         if (handler == null) {
             // A missing handler will not appear by retrying.
-            recordFailure(job, UNKNOWN_JOB_TYPE, now, retryable = false)
+            recordFailure(job, UNKNOWN_JOB_TYPE, fixedTime ?: Instant.now(), retryable = false)
             return
         }
 
         try {
-            handler.handle(job.targetKey)
+            handler.handle(job.targetKey) { jobs.lockAttempt(job.id, job.attempts) != null }
         } catch (ex: Exception) {
-            recordFailure(job, errorCode(ex), now, retryable = true)
+            recordFailure(job, errorCode(ex), fixedTime ?: Instant.now(), retryable = true)
             return
         }
 
-        val updated = transactions.execute { jobs.markSucceeded(job.id, job.attempts, now) }
+        val updated = transactions.execute { jobs.markSucceeded(job.id, job.attempts, fixedTime ?: Instant.now()) }
         if (updated != 1) warnStale(job)
     }
 
     private fun recordFailure(
-        job: ClaimedJob,
+        job: AsyncJob,
         errorCode: String,
         now: Instant,
         retryable: Boolean
@@ -152,7 +164,7 @@ class AsyncJobWorker(
         }
     }
 
-    private fun warnStale(job: ClaimedJob) {
+    private fun warnStale(job: AsyncJob) {
         logger.warn("Async job result ignored, attempt is no longer current: id={}, type={}", job.id, job.jobType)
     }
 
@@ -167,22 +179,7 @@ class AsyncJobWorker(
     private fun errorCode(ex: Exception): String =
         ((ex as? BusinessException)?.errorCode?.code ?: ex.javaClass.simpleName).take(MAX_ERROR_CODE_LENGTH)
 
-    private data class ClaimedJob(
-        val id: Long,
-        val jobType: String,
-        val targetKey: String,
-        val attempts: Int
-    )
-
-    private data class ExpiredJob(
-        val jobType: String,
-        val targetKey: String
-    )
-
-    private class ClaimResult(
-        val claimed: List<ClaimedJob>,
-        val expired: List<ExpiredJob>
-    )
+    private data class BatchResult(val executed: Int, val full: Boolean)
 
     companion object {
         const val UNKNOWN_JOB_TYPE = "UNKNOWN_JOB_TYPE"

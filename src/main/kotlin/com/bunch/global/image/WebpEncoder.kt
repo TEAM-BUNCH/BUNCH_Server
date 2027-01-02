@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
+import javax.imageio.stream.MemoryCacheImageOutputStream
 
 /** Encodes sanitized RGB images into metadata-free lossy WebP bytes. */
 internal object WebpEncoder {
@@ -16,7 +17,8 @@ internal object WebpEncoder {
 
     fun encode(
         image: BufferedImage,
-        quality: Float = DEFAULT_QUALITY
+        quality: Float = DEFAULT_QUALITY,
+        fast: Boolean = false
     ): ByteArray {
         require(quality in 0f..1f) { "WebP quality must be between 0.0 and 1.0" }
         val rgb = toOpaqueRgb(image)
@@ -24,9 +26,7 @@ internal object WebpEncoder {
             ?: throw IllegalStateException("WebP ImageWriter is not available")
         val output = ByteArrayOutputStream()
         try {
-            val stream = ImageIO.createImageOutputStream(output)
-                ?: throw IllegalStateException("WebP output could not be created")
-            stream.use { imageOutput ->
+            MemoryCacheImageOutputStream(output).use { imageOutput ->
                 writer.output = imageOutput
                 val parameter = writer.defaultWriteParam.apply {
                     compressionMode = ImageWriteParam.MODE_EXPLICIT
@@ -34,6 +34,7 @@ internal object WebpEncoder {
                         ?: throw IllegalStateException("WebP lossy compression type is not available")
                     compressionType = lossyType
                     compressionQuality = quality
+                    if (fast) configurePhotoEncoding(this)
                 }
                 writer.write(null, IIOImage(rgb, null, null), parameter)
             }
@@ -43,6 +44,15 @@ internal object WebpEncoder {
         val bytes = output.toByteArray()
         check(isWebp(bytes)) { "Encoded output is not a valid WebP container" }
         return bytes
+    }
+
+    // webp-imageio is runtime-only because its Kotlin metadata is newer than the compiler.
+    // Providers without these optional controls keep their normal lossy encoding settings.
+    private fun configurePhotoEncoding(parameter: ImageWriteParam) {
+        for (method in parameter.javaClass.methods) {
+            if (method.name != "setMethod" && method.name != "setThreadLevel") continue
+            if (method.parameterTypes.singleOrNull() == Integer.TYPE) method.invoke(parameter, 1)
+        }
     }
 
     fun isWebp(bytes: ByteArray): Boolean {

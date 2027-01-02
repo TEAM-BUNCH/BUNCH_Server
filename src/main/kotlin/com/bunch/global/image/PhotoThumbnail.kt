@@ -4,7 +4,9 @@ import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
 import javax.imageio.ImageIO
+import javax.imageio.stream.MemoryCacheImageInputStream
 import kotlin.math.roundToInt
 
 /** Creates the private, metadata-free WebP images stored for a photo. */
@@ -24,11 +26,14 @@ public object PhotoThumbnail {
      * [IllegalArgumentException].
      */
     @JvmStatic
-    public fun createPair(bytes: ByteArray): EncodedPhotoPair {
+    public fun createPair(bytes: ByteArray): EncodedPhotoPair =
+        ImageDecodeLimiter.withPermit { encode(decode(bytes)) }
+
+    internal fun decode(bytes: ByteArray, maxPixels: Long = MAX_DIMENSION.toLong() * MAX_DIMENSION): PhotoPixels {
         require(bytes.isNotEmpty()) { "Image bytes must not be empty" }
         require(bytes.size <= MAX_INPUT_BYTES) { "Image is larger than 30 MiB" }
         return try {
-            ImageDecodeLimiter.withPermit { decode(bytes) }
+            readJpeg(bytes, maxPixels)
         } catch (invalid: IllegalArgumentException) {
             throw invalid
         } catch (io: IOException) {
@@ -38,12 +43,11 @@ public object PhotoThumbnail {
         }
     }
 
-    private fun decode(bytes: ByteArray): EncodedPhotoPair {
+    private fun readJpeg(bytes: ByteArray, maxPixels: Long): PhotoPixels {
         val orientation = JpegOrientation.read(bytes)
         requireJpegTerminated(bytes)
 
-        val input = ImageIO.createImageInputStream(ByteArrayInputStream(bytes))
-            ?: throw IllegalArgumentException("Image input could not be created")
+        val input = MemoryCacheImageInputStream(ByteArrayInputStream(bytes))
         input.use { imageInput ->
             val reader = ImageIO.getImageReaders(imageInput).asSequence().firstOrNull()
                 ?: throw IllegalArgumentException("Unsupported image format")
@@ -60,6 +64,7 @@ public object PhotoThumbnail {
                     "Image dimensions exceed 4096px"
                 }
                 require(!warning) { "Image decoder reported a warning" }
+                require(width.toLong() * height <= maxPixels) { "JPEG exceeds reserved pixel count" }
                 require(reader.getNumImages(true) == 1) { "Image must contain exactly one frame" }
                 require(!warning) { "Image decoder reported a warning" }
 
@@ -70,15 +75,36 @@ public object PhotoThumbnail {
                     "Decoded image dimensions are invalid"
                 }
 
-                val oriented = orient(decoded, orientation)
-                val original = WebpEncoder.encode(oriented, WebpEncoder.ORIGINAL_QUALITY)
-                val thumbnailImage = resizeToFit(oriented, width, height, orientation)
-                val thumbnail = WebpEncoder.encode(thumbnailImage, WebpEncoder.DEFAULT_QUALITY)
-                return EncodedPhotoPair(original, thumbnail)
+                return PhotoPixels(decoded, orientation)
             } finally {
                 reader.dispose()
             }
         }
+    }
+
+    internal fun encode(photo: PhotoPixels): EncodedPhotoPair {
+        val source = photo.raw
+        val oriented = orient(source, photo.orientation)
+        val scaled = resizeToFit(oriented, source.width, source.height, photo.orientation)
+        // Avoid allocating two additional native RGB buffers concurrently on small heaps.
+        if (Runtime.getRuntime().maxMemory() < 768L * 1024 * 1024) {
+            return EncodedPhotoPair(
+                WebpEncoder.encode(oriented, WebpEncoder.ORIGINAL_QUALITY, fast = true),
+                WebpEncoder.encode(scaled, WebpEncoder.DEFAULT_QUALITY, fast = true)
+            )
+        }
+        // Both encoders share one decode permit, including on failure.
+        val thumbnail = CompletableFuture.supplyAsync {
+            WebpEncoder.encode(scaled, WebpEncoder.DEFAULT_QUALITY, fast = true)
+        }
+        val original: ByteArray
+        val preview: ByteArray
+        try {
+            original = WebpEncoder.encode(oriented, WebpEncoder.ORIGINAL_QUALITY, fast = true)
+        } finally {
+            preview = thumbnail.join()
+        }
+        return EncodedPhotoPair(original, preview)
     }
 
     private fun resizeToFit(

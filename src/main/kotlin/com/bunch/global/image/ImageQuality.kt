@@ -43,6 +43,9 @@ class ImageQuality(
         null
     }
 
+    internal fun measure(photo: PhotoPixels): Measure =
+        measureOf(shrunkGrey(photo.sample(criteria.analysisLongSide)), min(photo.raw.width, photo.raw.height))
+
     fun gradeOf(measure: Measure): ImageQualityGrade {
         val low = measure.sharpness < criteria.lowSharpnessBelow ||
             measure.meanBrightness < criteria.lowMeanBrightnessBelow ||
