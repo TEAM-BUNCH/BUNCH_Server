@@ -1,29 +1,13 @@
 package com.bunch.global.image
 
-import java.util.concurrent.Semaphore
-
-/**
- * Bounds the number of image decodes that may hold decoded pixel buffers at once.
- *
- * The permit is deliberately process-wide: uploads and profile-image processing must share the same
- * memory budget even when they are served by different Spring services.
- */
-public object ImageDecodeLimiter {
-    private val permits = Semaphore(2, true)
+/** Inspected photo dimensions share the process-wide pixel budget with full-size reservations. */
+object ImageDecodeLimiter {
+    private const val MAX_PIXELS = 4096L * 4096
+    private val budget = ImageBudget(MAX_PIXELS)
 
     @JvmStatic
-    public fun <T> withPermit(action: () -> T): T {
-        try {
-            permits.acquire()
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw IllegalStateException("Image decode was interrupted while waiting for a permit", interrupted)
-        }
+    fun <T> withPermit(action: () -> T): T = budget.withPermit(action = action)
 
-        try {
-            return action()
-        } finally {
-            permits.release()
-        }
-    }
+    internal inline fun <T> withPermit(pixels: Long, action: () -> T): T =
+        budget.withPermit(pixels, action)
 }

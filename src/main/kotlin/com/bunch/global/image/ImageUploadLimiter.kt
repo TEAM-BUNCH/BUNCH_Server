@@ -1,22 +1,11 @@
 package com.bunch.global.image
 
-import java.util.concurrent.Semaphore
-
-/** Bound retained upload bytes as well as the raster while waiting for object storage. */
+/** Reserve the maximum for spot and profile uploads where the body has not yet been validated. */
 object ImageUploadLimiter {
-    private val permits = Semaphore(2, true)
+    private val budget = ImageBudget(PhotoImageStorage.MAX_BYTES.toLong())
 
-    fun <T> withPermit(action: () -> T): T {
-        try {
-            permits.acquire()
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw IllegalStateException("Image upload interrupted", interrupted)
-        }
-        return try {
-            action()
-        } finally {
-            permits.release()
-        }
-    }
+    fun <T> withPermit(action: () -> T): T = budget.withPermit(action = action)
+
+    fun <T> withPermit(bytes: Int, action: () -> T): T =
+        budget.withPermit(bytes.toLong(), action)
 }

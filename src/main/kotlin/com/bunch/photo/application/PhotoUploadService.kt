@@ -7,11 +7,17 @@ import com.bunch.bunch.domain.BunchRepository
 import com.bunch.global.common.Sha256
 import com.bunch.global.exception.BusinessException
 import com.bunch.global.exception.ErrorCode
+import com.bunch.global.image.EncodedPhotoPair
+import com.bunch.global.image.ImageDecodeLimiter
 import com.bunch.global.image.ImageFingerprint
 import com.bunch.global.image.ImageQuality
 import com.bunch.global.image.ImageQualityGrade
 import com.bunch.global.image.PhotoImage
+import com.bunch.global.image.PhotoImageRejectedException
+import com.bunch.global.image.PhotoImageRejection
 import com.bunch.global.image.PhotoImageStorage
+import com.bunch.global.image.PhotoThumbnail
+import com.bunch.global.image.PhotoUploadMetrics
 import com.bunch.global.image.StoredImage
 import com.bunch.image.application.ImageAssetService
 import com.bunch.image.domain.ImageAssetRepository
@@ -54,34 +60,63 @@ class PhotoUploadService(
     private val imageQuality: ImageQuality,
     private val events: ApplicationEventPublisher,
     private val entityManager: EntityManager,
+    private val metrics: PhotoUploadMetrics,
     transactionManager: PlatformTransactionManager
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
     private val transaction = TransactionTemplate(transactionManager)
 
-    fun upload(command: PhotoUploadCommand, image: PhotoImage): PhotoUploadResult {
+    fun upload(
+        command: PhotoUploadCommand,
+        image: PhotoImage,
+        onResult: (PhotoUploadResult) -> Unit = {}
+    ): PhotoUploadResult {
+        // Session completion must commit or roll back together with the photo or uploader join.
+        fun precheck(hash: String, fingerprint: Long?) = transaction.execute {
+            beforeUpload(command, hash, fingerprint)?.also(onResult)
+        }
+
         validateCommand(command)
         val hash = Sha256.hex(image.bytes)
-        // Decoding the image takes a while, so it is read outside the transactions that hold the locks: before the
-        // first one only when an original hash is to be checked against a stored photo, otherwise after it.
-        val checked = if (command.originalFileHash != null) ImageFingerprint.of(image.bytes) else null
-
-        val shared = transaction.execute<PhotoUploadResult?> { beforeUpload(command, hash, checked) }
-        if (shared != null) return shared
-
-        val fingerprint = checked ?: ImageFingerprint.of(image.bytes)
-        // Like the fingerprint, the quality is only a feature of a new photo: an image that cannot be read gives none,
-        // and the upload still succeeds.
-        val quality = imageQuality.of(image)
-        val file = storage.upload(image)
+        // Exact file matches can short-circuit before decoding. Original hashes also need a visual check.
+        if (command.originalFileHash == null) {
+            precheck(hash, null)?.let { return it }
+        }
+        val pixelCount = image.width.toLong() * image.height
+        val (pair, fingerprint, quality) = ImageDecodeLimiter.withPermit(pixelCount) {
+            val pixels = try {
+                metrics.decode { PhotoThumbnail.decode(image.bytes, pixelCount) }
+            } catch (_: IllegalArgumentException) {
+                return@withPermit PreparedPhoto(null, null, null)
+            }
+            val fingerprint = metrics.fingerprint { ImageFingerprint.of(pixels) }
+            if (command.originalFileHash != null) {
+                precheck(hash, fingerprint)?.let { return it }
+            }
+            val quality = metrics.quality { imageQuality.gradeOf(imageQuality.measure(pixels)) }
+            val pair = try {
+                metrics.webp { PhotoThumbnail.encode(pixels) }
+            } catch (_: Exception) {
+                throw PhotoImageRejectedException(PhotoImageRejection.UNSUPPORTED_FORMAT)
+            }
+            PreparedPhoto(pair, fingerprint, quality)
+        }
+        if (pair == null && command.originalFileHash != null) {
+            // Strict storage validation can reject a JPEG that still has a readable legacy fingerprint.
+            val legacy = metrics.fingerprint { ImageFingerprint.of(image.bytes) }
+            precheck(hash, legacy)?.let { return it }
+        }
+        val file = storage.upload(pair)
         val result = try {
-            transaction.execute<PhotoUploadResult> { saveUpload(command, image, hash, file, fingerprint, quality) }!!
+            transaction.execute {
+                saveUpload(command, image, hash, file, fingerprint, quality).also(onResult)
+            }!!
         } catch (ex: Exception) {
             discardUnlessSaved(file)
             throw ex
         }
         // Someone stored the same file while this one was uploading; the new copy is not used.
-        if (result.kind != PhotoUploadKind.STORED) storage.delete(file.objectKey)
+        if (result.kind != PhotoUploadKind.STORED) deleteUnused(file)
         return result
     }
 
@@ -337,10 +372,12 @@ class PhotoUploadService(
         }
     }
 
+    private fun deleteUnused(file: StoredImage) = metrics.cleanup { storage.delete(file.objectKey) }
+
     // A failed commit can still have succeeded, so the file is removed only when no asset row owns it.
     private fun discardUnlessSaved(file: StoredImage) {
         try {
-            if (!imageAssetRepository.existsByObjectKey(file.objectKey)) storage.delete(file.objectKey)
+            if (!imageAssetRepository.existsByObjectKey(file.objectKey)) deleteUnused(file)
         } catch (_: RuntimeException) {
             logger.warn("Uploaded photo file cleanup skipped: objectKey={}", file.objectKey)
         }
@@ -358,6 +395,12 @@ class PhotoUploadService(
         data class Ready(val photoId: Long, val kind: PhotoUploadKind) : BatchPrecheckDecision
         data class Failed(val errorCode: ErrorCode) : BatchPrecheckDecision
     }
+
+    private data class PreparedPhoto(
+        val pair: EncodedPhotoPair?,
+        val fingerprint: Long?,
+        val quality: ImageQualityGrade?
+    )
 
     private class UploadLocks(val member: Member, val bunch: Bunch, val membership: BunchMembership)
 

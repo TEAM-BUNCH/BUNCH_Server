@@ -4,9 +4,12 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /** A local S3 wire stub. It intentionally never records Authorization or query strings. */
-class R2TestServer : AutoCloseable {
+class R2TestServer(
+    private val concurrentPutFailure: ((Request) -> Boolean)? = null
+) : AutoCloseable {
     data class Request(
         val method: String,
         val path: String,
@@ -29,7 +32,9 @@ class R2TestServer : AutoCloseable {
     var failHeads = false
     var failGets = false
 
+    private val handlers = concurrentPutFailure?.let { Executors.newVirtualThreadPerTaskExecutor() }
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        handlers?.let { executor = it }
         createContext("/") { exchange ->
             val request = Request(
                 exchange.requestMethod,
@@ -39,9 +44,10 @@ class R2TestServer : AutoCloseable {
                 exchange.requestHeaders.getFirst("Content-Type")
             )
             requests.add(request)
+            val putFailed = request.method == "PUT" && concurrentPutFailure?.invoke(request) == true
             if (request.method == "PUT") onPut()
             val isThumbnail = request.path.endsWith("thumbnail.jpg") || request.path.endsWith("thumbnail.webp")
-            val fail = (request.method == "PUT" && (failPuts || (failThumbnail && isThumbnail))) ||
+            val fail = putFailed || (request.method == "PUT" && (failPuts || (failThumbnail && isThumbnail))) ||
                 (request.method == "DELETE" && failDeletes) ||
                 (request.method == "HEAD" && failHeads) ||
                 (request.method == "GET" && failGets)
@@ -104,5 +110,6 @@ class R2TestServer : AutoCloseable {
     override fun close() {
         storage.close()
         server.stop(0)
+        handlers?.close()
     }
 }

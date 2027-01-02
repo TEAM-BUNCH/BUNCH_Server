@@ -38,6 +38,13 @@ interface AsyncJobRepository : JpaRepository<AsyncJob, Long> {
         @Param("now") now: Instant
     ): Int
 
+    @Query(
+        value = """SELECT id FROM async_jobs
+        WHERE id = :id AND status = 'RUNNING' AND attempts = :attempt FOR UPDATE""",
+        nativeQuery = true
+    )
+    fun lockAttempt(@Param("id") id: Long, @Param("attempt") attempt: Int): Long?
+
     // The attempts guard ignores a late result from an attempt whose lease was already taken over.
     @Modifying
     @Query(

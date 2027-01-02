@@ -5,15 +5,21 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.image.ImageObjectKeys
 import com.bunch.global.image.R2TestServer
 import com.bunch.global.image.WebpEncoder
+import com.bunch.photo.application.PhotoUploadAsyncJobHandler
+import com.bunch.global.job.AsyncJobTrigger
 import com.bunch.global.job.AsyncJobWorker
+import com.bunch.global.job.workerSlots
 import com.bunch.photo.application.PhotoUploadLimits
 import com.fasterxml.jackson.databind.JsonNode
+import io.micrometer.core.instrument.MeterRegistry
 import org.assertj.core.api.Assertions.assertThat
+import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpHeaders
@@ -29,6 +35,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.lang.management.ManagementFactory
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -38,6 +45,9 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 
 @SpringBootTest
@@ -46,6 +56,12 @@ import javax.imageio.ImageIO
 class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
     @Autowired
     private lateinit var asyncJobWorker: AsyncJobWorker
+
+    @Autowired
+    private lateinit var registry: MeterRegistry
+
+    @Value("\${async-job.worker.parallelism:7}")
+    private var parallelism: Int = 0
 
     private val httpClient: HttpClient = HttpClient.newHttpClient()
 
@@ -67,22 +83,65 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
     }
 
     @Test
-    fun `E2E batch presign with 30m expiry, R2 PUT, batch complete, and async processing produce READY photos`() {
-        val (ownerId, bunchId) = bunchWithOwner()
-        val batchId = UUID.randomUUID()
-        val items = (0 until 4).map { index ->
-            val bytes = gradientJpeg(120 + index * 10, 90, brightLeft = index % 2 == 0, quality = 0.85f + index * 0.02f)
+    fun `twenty presigned uploads become READY on one parallel worker wakeup`() {
+        val large = System.getenv("PHOTO_BENCHMARK") == "true"
+        val items = (0 until 20).map { index ->
+            val bytes = if (large) benchmarkJpeg(index) else gradientJpeg(120 + index * 10, 90, index % 2 == 0, 0.85f)
             BatchItem(
                 clientKey = "item-$index",
                 bytes = bytes,
                 fileHash = Sha256.hex(bytes),
                 capturedDate = "2026-10-03",
-                capturedTime = "14:05:0$index",
+                capturedTime = "14:05:${index.toString().padStart(2, '0')}",
                 capturedUtcOffset = "+09:00",
                 sourceType = "CAMERA"
             )
         }
 
+        val stages = listOf("r2_head", "jpeg_decode", "fingerprint", "quality", "webp")
+        fun count(stage: String) = registry.get("photo.upload.stage").tag("stage", stage).timer().count()
+        val runs = if (large) System.getenv("PHOTO_BENCHMARK_RUNS")?.toInt() ?: 1 else 1
+        require(runs in 1..10)
+        repeat(runs) { index ->
+            if (index > 0) resetR2AndTables()
+            val (ownerId, bunchId) = bunchWithOwner()
+            val batchId = UUID.randomUUID()
+            val baseline = stages.associateWith(::count)
+            if (large) {
+                measureHeap { runBatch(ownerId, bunchId, batchId, items, true) }
+            } else {
+                runBatch(ownerId, bunchId, batchId, items, false)
+            }
+            stages.forEach { stage ->
+                assertThat(count(stage) - baseline.getValue(stage)).describedAs(stage).isEqualTo(items.size.toLong())
+            }
+        }
+    }
+
+    private fun measureHeap(action: () -> Unit) {
+        val memory = ManagementFactory.getMemoryMXBean()
+        val cpu = ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean
+        val cpuStart = cpu.processCpuTime
+        val initial = memory.heapMemoryUsage
+        val peak = AtomicLong(initial.used)
+        val collectors = ManagementFactory.getGarbageCollectorMXBeans()
+        val gcBefore = collectors.sumOf { it.collectionTime }
+        val sampler = Executors.newSingleThreadScheduledExecutor()
+        try {
+            sampler.scheduleAtFixedRate({
+                peak.accumulateAndGet(memory.heapMemoryUsage.used, ::maxOf)
+            }, 0, 10, TimeUnit.MILLISECONDS)
+            action()
+        } finally {
+            sampler.shutdownNow()
+            val gcMillis = collectors.sumOf { it.collectionTime } - gcBefore
+            println("Heap MiB start=${initial.used shr 20} peak=${peak.get() shr 20} max=${initial.max shr 20} CPU_ms=${(cpu.processCpuTime - cpuStart) / 1000000} GC_ms=$gcMillis")
+        }
+    }
+
+    private fun runBatch(ownerId: Long, bunchId: Long, batchId: UUID, items: List<BatchItem>, large: Boolean) {
+        val timers = registry.find("photo.upload.stage").timers()
+        val initial = timers.associateWith { it.count() to it.totalTime(TimeUnit.MILLISECONDS) }
         val before = Instant.now()
         val presignResults = presignBatch(ownerId, bunchId, batchId, items)
             .andExpect(status().isOk)
@@ -90,7 +149,7 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             .andReturn()
             .data()
             .path("results")
-        assertThat(presignResults).hasSize(4)
+        assertThat(presignResults).hasSize(items.size)
         assertThat(r2.requests).isEmpty()
 
         val uploadIds = mutableListOf<UUID>()
@@ -115,21 +174,48 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
             .andReturn()
             .data()
             .path("uploads")
-        assertThat(completeData).hasSize(4)
+        assertThat(completeData).hasSize(items.size)
         completeData.forEachIndexed { index, node ->
             assertThat(node.path("uploadId").asText()).isEqualTo(uploadIds[index].toString())
             assertThat(node.path("status").asText()).isEqualTo("PROCESSING")
             assertThat(node.path("errorCode").isNull).isTrue()
         }
 
-        assertThat(asyncJobWorker.runOnce(Instant.now().plusSeconds(1))).isEqualTo(4)
+        val slots = if (large) System.getenv("PHOTO_BENCHMARK_SLOTS")?.toInt() ?: parallelism else parallelism
+        val trigger = AsyncJobTrigger(asyncJobWorker, slots)
+        try {
+            trigger.poll()
+            await().atMost(Duration.ofSeconds(30)).until {
+                jdbc.queryForObject(
+                    "SELECT count(*) FROM async_jobs WHERE status = 'SUCCEEDED'", Int::class.java
+                ) == items.size
+            }
+        } finally {
+            trigger.shutdown()
+        }
+        val elapsed = jdbc.queryForObject(
+            "SELECT extract(epoch FROM max(updated_at) - min(created_at)) FROM photo_upload_sessions",
+            Double::class.java
+        )
+        if (large) {
+            val actualSlots = workerSlots(slots, Runtime.getRuntime().maxMemory())
+            println("20 JPEGs, ${items.sumOf { it.bytes.size }} bytes, local R2 stub, $actualSlots slots, first session to last READY: $elapsed seconds")
+            timers.forEach { timer ->
+                val (count, total) = initial.getValue(timer)
+                val samples = timer.count() - count
+                if (samples > 0) {
+                    val mean = (timer.totalTime(TimeUnit.MILLISECONDS) - total) / samples
+                    println("Stage ${timer.id.getTag("stage")} mean ms: $mean")
+                }
+            }
+        }
 
         val statusList = getStatuses(ownerId, bunchId, uploadIds)
             .andExpect(status().isOk)
             .andReturn()
             .data()
             .path("uploads")
-        assertThat(statusList).hasSize(4)
+        assertThat(statusList).hasSize(items.size)
         statusList.forEachIndexed { index, node ->
             assertThat(node.path("uploadId").asText()).isEqualTo(uploadIds[index].toString())
             assertThat(node.path("status").asText()).isEqualTo("READY")
@@ -143,7 +229,9 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
                 String::class.java,
                 photoId
             )!!
-            assertThat(WebpEncoder.isWebp(r2.objects.getValue("/bunch-test/$objectKey").body)).isTrue()
+            val stored = r2.objects.getValue("/bunch-test/$objectKey").body
+            assertThat(WebpEncoder.isWebp(stored)).isTrue()
+
         }
     }
 
@@ -437,6 +525,32 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
         assertThat(retryRes[1].path("status").asText()).isEqualTo("READY")
     }
 
+    @Test
+    fun `superseded attempt rolls back photo and keeps staging for current worker`(
+        @Autowired handler: PhotoUploadAsyncJobHandler
+    ) {
+        val (owner, bunch) = bunchWithOwner()
+        val bytes = gradientJpeg(120, 90, true, 0.85f)
+        val signed = presignBatch(owner, bunch, UUID.randomUUID(), listOf(BatchItem("a", bytes)))
+            .andReturn().data().path("results")[0]
+        val id = UUID.fromString(signed.path("uploadId").asText())
+        assertThat(putToR2(signed.path("presignedUrl").asText(), signed.path("headers"), bytes).statusCode())
+            .isEqualTo(200)
+        completeBatch(owner, bunch, listOf(id)).andExpect(status().isOk)
+
+        org.junit.jupiter.api.assertThrows<IllegalStateException> { handler.handle(id.toString()) { false } }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM photos WHERE bunch_id = ?", Int::class.java, bunch))
+            .isZero()
+        assertThat(r2.objects.keys.toList()).containsExactly("/bunch-test/staging/photos/$id.jpg")
+        assertThat(getStatuses(owner, bunch, listOf(id)).andReturn().data().path("uploads")[0].path("status").asText())
+            .isEqualTo("PROCESSING")
+
+        assertThat(asyncJobWorker.runOnce(Instant.now().plusSeconds(1))).isEqualTo(1)
+        assertThat(getStatuses(owner, bunch, listOf(id)).andReturn().data().path("uploads")[0].path("status").asText())
+            .isEqualTo("READY")
+        assertThat(r2.objects).hasSize(2)
+    }
+
     private data class BatchItem(
         val clientKey: String,
         val bytes: ByteArray,
@@ -574,6 +688,17 @@ class PhotoPresignedBatchUploadIntegrationTest : PhotoHttpTestSupport() {
         jdbc.update("DELETE FROM photo_uploaders")
         jdbc.update("DELETE FROM photos")
         jdbc.update("DELETE FROM image_assets WHERE object_key LIKE 'photos/%'")
+    }
+
+    // Deterministic high-detail input for the optional local CPU benchmark. Generation is outside the timer.
+    private fun benchmarkJpeg(seed: Int): ByteArray {
+        val image = BufferedImage(1600, 1200, BufferedImage.TYPE_3BYTE_BGR)
+        val pixels = image.raster.dataBuffer as java.awt.image.DataBufferByte
+        java.util.Random(seed.toLong()).nextBytes(pixels.data)
+        return ByteArrayOutputStream().use { out ->
+            ImageIO.write(image, "jpeg", out)
+            out.toByteArray()
+        }
     }
 
     private fun gradientJpeg(width: Int, height: Int, brightLeft: Boolean, quality: Float): ByteArray {
