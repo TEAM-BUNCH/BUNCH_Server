@@ -106,6 +106,12 @@ async-job:
 notification:
   push:
     device-encryption-key: ${PUSH_DEVICE_ENCRYPTION_KEY:}
+    fcm:
+      enabled: ${FCM_ENABLED:false}
+      environment: ${FCM_ENVIRONMENT:}
+      project-id: ${FCM_PROJECT_ID:}
+      client-email: ${FCM_CLIENT_EMAIL:}
+      private-key: ${FCM_PRIVATE_KEY:}
     apns:
       team-id: ${APNS_TEAM_ID:}
       key-id: ${APNS_KEY_ID:}

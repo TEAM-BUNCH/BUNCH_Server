@@ -1,5 +1,9 @@
 package com.bunch.push.application
 
+import com.bunch.push.api.dto.FcmDeviceRequest
+import com.bunch.push.domain.PushAuthorizationStatus
+import com.bunch.push.domain.PushProvider
+import com.bunch.push.infra.PushFcmSettings
 import com.bunch.push.infra.DeviceTokenCipher
 import com.bunch.push.infra.PushApnsSettings
 import com.bunch.global.exception.BusinessException
@@ -26,6 +30,7 @@ class PushDeviceService(
     private val devices: PushDeviceRepository,
     private val jobs: PushJobWriter,
     private val sessions: RefreshTokenRepository,
+    private val fcm: PushFcmSettings,
     private val settings: PushApnsSettings,
     private val cipher: DeviceTokenCipher,
     private val entityManager: EntityManager,
@@ -37,18 +42,65 @@ class PushDeviceService(
         sessionId: UUID,
         installationId: UUID,
         request: PushDeviceRegistrationRequest
+    ): PushDeviceResponse = bind(memberId, sessionId, installationId, request, PushProvider.APNS)
+
+    @Transactional
+    fun registerFcm(
+        memberId: Long,
+        sessionId: UUID,
+        installationId: UUID,
+        request: FcmDeviceRequest
+    ): PushDeviceResponse {
+        val provider = when (request.platform) {
+            "ANDROID" -> PushProvider.FCM_ANDROID
+            "IOS" -> PushProvider.FCM_IOS
+            else -> throw BusinessException(ErrorCode.INVALID_INPUT)
+        }
+        val provisional = request.authorizationStatus == PushAuthorizationStatus.PROVISIONAL
+        if (!fcm.configured() || request.environment.name != fcm.environment ||
+            (provider == PushProvider.FCM_ANDROID && provisional) ||
+            !request.fid.matches(FCM_IDENTIFIER)
+        ) {
+            throw BusinessException(ErrorCode.INVALID_INPUT)
+        }
+        return bind(
+            memberId, sessionId, installationId,
+            PushDeviceRegistrationRequest(request.fid, request.environment, request.authorizationStatus),
+            provider
+        )
+    }
+
+    private fun bind(
+        memberId: Long,
+        sessionId: UUID,
+        installationId: UUID,
+        request: PushDeviceRegistrationRequest,
+        provider: PushProvider
     ): PushDeviceResponse {
         members.findLockedById(memberId)?.requireCompleted() ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         requireActiveSession(memberId, sessionId)
-        val token = normalizeToken(request.deviceToken)
-        val topic = settings.topic(request.environment)
+        val apns = provider == PushProvider.APNS
+        val token = if (apns) normalizeToken(request.deviceToken) else request.deviceToken
+        val topic = if (apns) settings.topic(request.environment) else fcm.projectId
         val tokenHash = cipher.hash(token)
-        lockRegistration(installationId, request.environment.name, topic, tokenHash)
-        val registrations = devices.findForRegistrationLocked(installationId, request.environment, topic, tokenHash)
+        // Preserve the advisory lock key used by old iOS writers during rollout.
+        val lockTopic = if (apns) topic else "FCM:$topic"
+        lockRegistration(installationId, request.environment.name, lockTopic, tokenHash)
+        val registrations = devices.findForRegistrationLocked(
+            installationId,
+            if (apns) listOf(PushProvider.APNS) else PushProvider.FCM,
+            request.environment,
+            topic,
+            tokenHash
+        )
         val current = registrations.find { it.installationId == installationId }
+        // A delayed legacy PUT must not reverse an upgrade or cancel its new jobs.
+        if (apns && current != null && current.provider != PushProvider.APNS) {
+            throw BusinessException(ErrorCode.INVALID_INPUT)
+        }
         if (
             current != null && current.memberId == memberId && current.sessionId == sessionId &&
-            current.environment == request.environment && current.topic == topic &&
+            current.provider == provider && current.environment == request.environment && current.topic == topic &&
             current.tokenHash == tokenHash && current.authorizationStatus == request.authorizationStatus
         ) {
             return PushDeviceResponse(
@@ -69,6 +121,7 @@ class PushDeviceService(
         devices.flush()
 
         val device = current ?: PushDevice(
+            provider = provider,
             installationId = installationId,
             memberId = memberId,
             sessionId = sessionId,
@@ -81,6 +134,7 @@ class PushDeviceService(
         )
         if (current != null) {
             jobs.cancelPendingForDevice(current.memberId, current.id)
+            device.provider = provider
             device.memberId = memberId
             device.sessionId = sessionId
             device.environment = request.environment
@@ -169,6 +223,7 @@ class PushDeviceService(
     }
 
     private companion object {
+        val FCM_IDENTIFIER = Regex("[A-Za-z0-9_-]{22}")
         val HEX_TOKEN = Regex("[0-9a-fA-F]+")
     }
 }

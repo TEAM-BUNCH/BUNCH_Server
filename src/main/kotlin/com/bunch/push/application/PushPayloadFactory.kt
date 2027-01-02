@@ -9,6 +9,7 @@ import com.bunch.notification.domain.NotificationTarget
 import com.bunch.push.domain.PushAlert
 import com.bunch.push.domain.PushAps
 import com.bunch.push.domain.PushPayload
+import com.bunch.push.domain.PushProvider
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.stereotype.Component
 import java.util.UUID
@@ -72,17 +73,17 @@ class PushPayloadFactory(
         return fitForDelivery(payload(jobId, type, title, initialBody, target, notificationId))
     }
 
-    fun fitForDelivery(payload: PushPayload): PushPayload {
+    fun fitForDelivery(payload: PushPayload, provider: PushProvider = PushProvider.APNS): PushPayload {
+        // FCM flattens string data alongside aps. Measure the escaped target once, outside the shortening loop.
+        val data = if (provider == PushProvider.FCM_IOS) payload.fcmData(mapper) else null
         var candidate = payload
-        var currentBody = payload.aps.alert.body
-        while (mapper.writeValueAsBytes(candidate).size > MAX_PAYLOAD_BYTES && currentBody.isNotEmpty()) {
-            currentBody = shorten(currentBody)
-            candidate = payload.copy(aps = payload.aps.copy(alert = payload.aps.alert.copy(body = currentBody)))
+        while (true) {
+            val wire: Any = if (data == null) candidate else data + ("aps" to candidate.aps)
+            if (mapper.writeValueAsBytes(wire).size <= MAX_PAYLOAD_BYTES) return candidate
+            val alert = candidate.aps.alert
+            if (alert.body.isEmpty()) throw BusinessException(ErrorCode.INVALID_INPUT)
+            candidate = payload.copy(aps = payload.aps.copy(alert = alert.copy(body = shorten(alert.body))))
         }
-        if (mapper.writeValueAsBytes(candidate).size > MAX_PAYLOAD_BYTES) {
-            throw BusinessException(ErrorCode.INVALID_INPUT)
-        }
-        return candidate
     }
 
     private fun payload(
@@ -131,4 +132,11 @@ class PushPayloadFactory(
         const val COMMENT_BODY_LIMIT = 50
         val GRAPHEME: Pattern = Pattern.compile("\\X")
     }
+}
+
+internal fun PushPayload.fcmData(mapper: ObjectMapper): Map<String, String> = buildMap {
+    put("eventId", eventId.toString())
+    put("type", type.name)
+    put("target", mapper.writeValueAsString(target))
+    notificationId?.let { put("notificationId", it.toString()) }
 }

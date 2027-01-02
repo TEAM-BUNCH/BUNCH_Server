@@ -58,5 +58,9 @@ class PushDevice(
     var authorizationStatus: PushAuthorizationStatus,
 
     @Column(name = "registered_at", nullable = false)
-    var registeredAt: Instant
+    var registeredAt: Instant,
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    var provider: PushProvider = PushProvider.APNS
 )

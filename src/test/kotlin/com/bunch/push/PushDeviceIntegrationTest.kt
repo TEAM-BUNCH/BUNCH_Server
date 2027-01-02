@@ -5,6 +5,7 @@ import com.bunch.global.exception.ErrorCode
 import com.bunch.global.redis.RefreshTokenRepository
 import com.bunch.global.security.TokenProvider
 import com.bunch.notification.domain.NotificationType
+import com.bunch.push.application.PushJobWriter
 import com.bunch.push.domain.PushDeviceRepository
 import com.bunch.push.domain.PushJob
 import com.bunch.push.domain.PushJobRepository
@@ -45,6 +46,11 @@ import java.util.concurrent.TimeUnit
 
 @SpringBootTest(
     properties = [
+        "notification.push.fcm.enabled=true",
+        "notification.push.fcm.environment=SANDBOX",
+        "notification.push.fcm.project-id=bunch-test",
+        "notification.push.fcm.client-email=mock@example.test",
+        "notification.push.fcm.private-key=unused",
         "notification.push.apns.sandbox-topic=com.bunch.integration.test",
         "notification.push.apns.production-topic=com.bunch.integration.test.production",
         "notification.push.device-encryption-key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
@@ -70,6 +76,9 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
 
     @Autowired
     private lateinit var jobs: PushJobRepository
+
+    @Autowired
+    private lateinit var writer: PushJobWriter
 
     @Autowired
     private lateinit var cipher: DeviceTokenCipher
@@ -334,6 +343,146 @@ class PushDeviceIntegrationTest : BunchIntegrationSupport() {
         patchPreferences(auth, """{"enabled":"false"}""")
             .expectError(ErrorCode.INVALID_JSON)
     }
+
+    @Test
+    fun `android binding preserves case and pending replay then cancels on account transfer and logout`() {
+        val first = member()
+        val second = member()
+        val auth = sessionFor(first)
+        val other = sessionFor(second)
+        val installation = UUID.randomUUID()
+        val token = "cAbCdEfGhIjKlMnOpQrS01"
+        fcm(auth, installation, token).expectSuccessEnvelope()
+            .andExpect(jsonPath("$.data.deviceToken").doesNotExist())
+        val device = devices.findAllByMemberId(first).single()
+        assertThat(device.topic).isEqualTo("bunch-test")
+        assertThat(device.provider.name).isEqualTo("FCM_ANDROID")
+        assertThat(cipher.decrypt(device.tokenCiphertext)).isEqualTo(token)
+        val job = jobs.saveAndFlush(testJob(
+            UUID.randomUUID(), device.id, first, UUID.fromString(auth.sessionId), create(first).id, Instant.now()
+        ))
+        fcm(auth, installation, token).expectSuccessEnvelope()
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
+        fcm(other, UUID.randomUUID(), token.lowercase()).expectSuccessEnvelope()
+        assertThat(devices.findAllByMemberId(first)).hasSize(1)
+        fcm(other, installation, token).expectSuccessEnvelope()
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(devices.findAllByMemberId(first)).isEmpty()
+        assertThat(devices.findAllByMemberId(second)).hasSize(2)
+        fcm(other, installation, "dAbCdEfGhIjKlMnOpQrS02").expectSuccessEnvelope()
+        assertThat(devices.findAllByMemberId(second).single { it.installationId == installation }.provider.name)
+            .isEqualTo("FCM_ANDROID")
+        logout(other).andExpect(status().isOk)
+        assertThat(devices.findAllByMemberId(second)).isEmpty()
+    }
+
+    @Test
+    fun `FCM endpoint rejects wrong environment platform permission and malformed identifiers`() {
+        val auth = sessionFor(member())
+        val id = UUID.randomUUID()
+        fcm(auth, id, "cAbCdEfGhIjKlMnOpQrS01", environment = "PRODUCTION").andExpect(status().isBadRequest)
+        fcm(auth, id, "cAbCdEfGhIjKlMnOpQrS01", "APNS").andExpect(status().isBadRequest)
+        fcm(auth, id, "cAbCdEfGhIjKlMnOpQrS01", permission = "PROVISIONAL").andExpect(status().isBadRequest)
+        listOf("", "a b", "ab".repeat(32), "fcm:token", "토큰", "ExpoPushToken[abc]", "ExponentPushToken[abc]", "a".repeat(4097)).forEach {
+            fcm(auth, id, it).andExpect(status().isBadRequest)
+        }
+        assertThat(devices.count()).isZero()
+    }
+
+    @Test
+    fun `concurrent cross-platform FID registration of one target leaves a single owner`() {
+        val accounts = listOf(sessionFor(member()), sessionFor(member()))
+        val pool = Executors.newFixedThreadPool(2)
+        val start = java.util.concurrent.CyclicBarrier(2)
+        try {
+            val requests = accounts.mapIndexed { index, auth ->
+                pool.submit<Int> {
+                    start.await(5, TimeUnit.SECONDS)
+                    val platform = if (index == 0) "ANDROID" else "IOS"
+                    fcm(auth, UUID.randomUUID(), "eAbCdEfGhIjKlMnOpQrS03", platform).andReturn().response.status
+                }
+            }
+            requests.forEach { assertThat(it.get(10, TimeUnit.SECONDS)).isEqualTo(200) }
+            assertThat(devices.count()).isEqualTo(1)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `same account has one suspension job per authorized device and Android permission change cancels only its job`() {
+        val member = member()
+        val auth = sessionFor(member)
+        val installation = UUID.randomUUID()
+        register(auth, UUID.randomUUID(), "ABCD").expectSuccessEnvelope()
+        fcm(auth, installation, "cAbCdEfGhIjKlMnOpQrS01").expectSuccessEnvelope()
+        val androidId = devices.findAllByMemberId(member).single { it.installationId == installation }.id
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
+        fun enqueue() = TransactionTemplate(transactionManager).executeWithoutResult {
+            writer.enqueueDetached(
+                listOf(member), null, NotificationType.MEMBER_SUSPENDED, "suspension:360",
+                "title", "body", mapOf("kind" to "MEMBER_SUSPENSION"), now
+            )
+        }
+        enqueue()
+        enqueue()
+        assertThat(jobs.findAll()).hasSize(2).allMatch {
+            it.expiresAt == now.plus(1, ChronoUnit.DAYS) && it.payload.eventId == it.id
+        }
+        fcm(auth, installation, "cAbCdEfGhIjKlMnOpQrS01", permission = "DENIED").expectSuccessEnvelope()
+        val result = jobs.findAll()
+        assertThat(result.single { it.deviceId == androidId }.status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(result.single { it.deviceId != androidId }.status).isEqualTo(PushJobStatus.PENDING)
+    }
+
+    @Test
+    fun `iOS upgrade cancels legacy work and delayed legacy registration cannot displace a live FID`() {
+        val owner = member()
+        val auth = sessionFor(owner)
+        val installation = UUID.randomUUID()
+        register(auth, installation, "aabb").expectSuccessEnvelope()
+        val device = devices.findAllByMemberId(owner).single()
+        val bunch = create(owner).id
+        fun enqueue() = jobs.saveAndFlush(testJob(
+            UUID.randomUUID(), device.id, owner, UUID.fromString(auth.sessionId), bunch, Instant.now()
+        ))
+        val old = enqueue()
+        val fid = "cAbCdEfGhIjKlMnOpQrS01"
+        fcm(auth, installation, fid, "IOS", permission = "PROVISIONAL").expectSuccessEnvelope()
+        assertThat(jobs.findById(old.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        val fresh = enqueue()
+        fcm(auth, installation, fid, "IOS", permission = "PROVISIONAL").expectSuccessEnvelope()
+        register(auth, installation, "bbcc").andExpect(status().isBadRequest)
+        assertThat(jobs.findById(fresh.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
+        val current = devices.findAllByMemberId(owner).single()
+        assertThat(current.id).isEqualTo(device.id)
+        assertThat(current.provider.name).isEqualTo("FCM_IOS")
+        assertThat(cipher.decrypt(current.tokenCiphertext)).isEqualTo(fid)
+        fcm(auth, installation, "dAbCdEfGhIjKlMnOpQrS02", "IOS").expectSuccessEnvelope()
+        assertThat(jobs.findById(fresh.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        logout(auth).expectEmptySuccess()
+        assertThat(devices.findAllByMemberId(owner)).isEmpty()
+    }
+
+    private fun fcm(
+        auth: Auth,
+        id: UUID,
+        token: String,
+        platform: String = "ANDROID",
+        environment: String = "SANDBOX",
+        permission: String = "AUTHORIZED"
+    ): ResultActions = mvc.perform(
+        put("/api/v1/members/me/push-devices/$id/fcm")
+            .header(HttpHeaders.AUTHORIZATION, bearer(auth))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(mapOf(
+                "platform" to platform,
+                "fid" to token,
+                "environment" to environment,
+                "authorizationStatus" to permission,
+                "projectId" to "ignored"
+            )))
+    )
 
     private fun register(auth: Auth, installationId: UUID, token: String): ResultActions = mvc.perform(
         put("/api/v1/members/me/push-devices/$installationId")

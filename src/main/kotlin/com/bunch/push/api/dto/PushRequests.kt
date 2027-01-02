@@ -10,6 +10,13 @@ data class PushDeviceRegistrationRequest(
     val authorizationStatus: PushAuthorizationStatus
 )
 
+data class FcmDeviceRequest(
+    val platform: String,
+    val fid: String,
+    val environment: PushDeviceEnvironment,
+    val authorizationStatus: PushAuthorizationStatus
+)
+
 data class PushPreferencePatchRequest(
     @field:JsonDeserialize(using = PushBooleanDeserializer::class)
     val enabled: Boolean? = null,

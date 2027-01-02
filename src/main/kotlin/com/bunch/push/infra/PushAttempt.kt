@@ -1,5 +1,6 @@
 package com.bunch.push.infra
 
+import com.bunch.push.domain.PushProvider
 import com.bunch.push.domain.PushPayload
 import com.bunch.push.domain.PushDeviceEnvironment
 import java.time.Instant
@@ -16,5 +17,6 @@ data class PushAttempt(
     val topic: String,
     val ciphertext: ByteArray,
     val payload: PushPayload,
-    val expiresAt: Instant
+    val expiresAt: Instant,
+    val provider: PushProvider
 )

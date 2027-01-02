@@ -23,6 +23,8 @@ import com.bunch.push.domain.PushJobRepository
 import com.bunch.push.domain.PushJobStatus
 import com.bunch.push.domain.PushPreference
 import com.bunch.push.domain.PushPreferenceRepository
+import com.bunch.push.domain.PushProvider
+import jakarta.annotation.PreDestroy
 import com.bunch.notification.domain.NotificationTarget
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
@@ -48,6 +50,7 @@ class PushWorker(
     private val sessions: RefreshTokenRepository,
     private val cipher: DeviceTokenCipher,
     private val apns: ApnsClient,
+    private val fcm: FcmClient,
     private val clock: Clock,
     private val publishedAccess: PublishedNotificationAccess,
     private val payloads: PushPayloadFactory,
@@ -56,27 +59,55 @@ class PushWorker(
     private val logger = LoggerFactory.getLogger(javaClass)
     private val transactions = TransactionTemplate(transactionManager)
 
+    private var fcmPoll: Thread? = null
+
+    @Synchronized
     @Scheduled(fixedDelayString = "\${notification.push.poll-interval-ms:15000}")
     fun poll() {
-        try {
-            runOnce()
-        } catch (ex: RuntimeException) {
-            logger.warn("Push polling failed: {}", ex.javaClass.simpleName)
+        // A stalled OAuth or FCM request must not occupy Spring's shared scheduler.
+        if (fcm.configured() && fcmPoll?.isAlive != true) {
+            fcmPoll = Thread.startVirtualThread { pollBatch(FCM) }
         }
+        if (apns.configured()) pollBatch(APNS)
+        if (!fcm.configured()) expireDisabledFcm()
     }
 
     @Synchronized
+    @PreDestroy
+    fun stopPolling() {
+        fcmPoll?.interrupt()
+    }
+
+    private fun pollBatch(providers: List<String>) {
+        try {
+            runBatch(providers)
+        } catch (ex: RuntimeException) {
+            logger.warn("Push polling failed for {}: {}", providers, ex.javaClass.simpleName)
+        }
+    }
+
     fun runOnce(): Int {
-        if (!apns.configured()) return 0
+        val ios = if (apns.configured()) runBatch(APNS) else 0
+        if (fcm.configured()) return ios + runBatch(FCM)
+        expireDisabledFcm()
+        return ios
+    }
+
+    private fun expireDisabledFcm() {
+        transactions.executeWithoutResult {
+            jobs.expirePending(FCM, clock.instant())
+            if (!apns.configured()) jobs.deleteFinishedBefore(clock.instant().minus(Duration.ofDays(30)))
+        }
+    }
+
+    private fun runBatch(providers: List<String>): Int {
         var attempted = 0
         repeat(50) {
+            if (Thread.currentThread().isInterrupted) return attempted
             var found = false
             val snapshot = transactions.execute {
                 val now = clock.instant()
-                val job = jobs.findFirstByStatusAndAvailableAtLessThanEqualOrderByAvailableAtAscCreatedAtAscIdAsc(
-                    PushJobStatus.PENDING,
-                    now
-                ) ?: return@execute null
+                val job = jobs.nextPending(providers, now) ?: return@execute null
                 found = true
                 reserve(job, now)
             }
@@ -87,12 +118,16 @@ class PushWorker(
             if (snapshot != null) {
                 // The attempt and next retry time are committed before external HTTP.
                 val result = try {
-                    apns.send(
-                        snapshot.environment, snapshot.topic, cipher.decrypt(snapshot.ciphertext),
-                        snapshot.jobId, snapshot.payload, snapshot.expiresAt
-                    )
-                } catch (_: RuntimeException) {
-                    ApnsResponse(400, "ProviderConfigurationFailure")
+                    val token = cipher.decrypt(snapshot.ciphertext)
+                    when (snapshot.provider) {
+                        PushProvider.APNS -> apns.send(
+                            snapshot.environment, snapshot.topic, token,
+                            snapshot.jobId, snapshot.payload, snapshot.expiresAt
+                        )
+                        PushProvider.FCM_ANDROID, PushProvider.FCM_IOS -> fcm.send(snapshot, token)
+                    }
+                } catch (_: Exception) {
+                    PushResponse(400, "ProviderConfigurationFailure")
                 }
                 transactions.executeWithoutResult { finish(snapshot, result, clock.instant()) }
                 attempted++
@@ -135,7 +170,7 @@ class PushWorker(
             }
         }
         try {
-            job.payload = payloads.fitForDelivery(job.payload)
+            job.payload = payloads.fitForDelivery(job.payload, device.provider)
         } catch (ex: BusinessException) {
             if (ex.errorCode != ErrorCode.INVALID_INPUT) throw ex
             job.status = PushJobStatus.FAILED
@@ -146,7 +181,7 @@ class PushWorker(
         job.availableAt = now.plus(RETRY_DELAY)
         return PushAttempt(
             job.id, job.attempts, device.id, device.memberId, device.tokenHash, device.registeredAt,
-            device.environment, device.topic, device.tokenCiphertext.copyOf(), job.payload, job.expiresAt
+            device.environment, device.topic, device.tokenCiphertext.copyOf(), job.payload, job.expiresAt, device.provider
         )
     }
 
@@ -196,8 +231,11 @@ class PushWorker(
         }
     }
 
-    private fun finish(attempt: PushAttempt, response: ApnsResponse, now: Instant) {
-        val invalidatesDevice = response.reason in setOf("Unregistered", "BadDeviceToken", "DeviceTokenNotForTopic")
+    private fun finish(attempt: PushAttempt, response: PushResponse, now: Instant) {
+        val invalidatesDevice = when (attempt.provider) {
+            PushProvider.APNS -> response.reason in setOf("Unregistered", "BadDeviceToken", "DeviceTokenNotForTopic")
+            PushProvider.FCM_ANDROID, PushProvider.FCM_IOS -> response.status == 404 && response.reason == "UNREGISTERED"
+        }
         // Registration also locks device before cancelling its jobs.
         val current = if (invalidatesDevice) devices.findLocked(attempt.deviceId) else null
         val job = jobs.findLocked(attempt.jobId) ?: return
@@ -234,6 +272,8 @@ class PushWorker(
     }
 
     private companion object {
+        val APNS = listOf(PushProvider.APNS.name)
+        val FCM = PushProvider.FCM.map { it.name }
         const val MAX_ATTEMPTS = 5
         val RETRY_DELAY: Duration = Duration.ofMinutes(15)
         val ADMIN_SUSPENSION_TYPES = setOf(

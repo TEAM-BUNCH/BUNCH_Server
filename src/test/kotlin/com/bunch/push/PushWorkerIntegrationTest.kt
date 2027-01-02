@@ -21,7 +21,13 @@ import com.bunch.push.domain.PushDeviceRepository
 import com.bunch.push.domain.PushJob
 import com.bunch.push.domain.PushJobRepository
 import com.bunch.push.domain.PushJobStatus
-import com.bunch.push.infra.ApnsResponse
+import com.bunch.push.domain.PushProvider
+import com.bunch.push.api.dto.FcmDeviceRequest
+import com.bunch.push.application.PushDeviceService
+import com.bunch.push.infra.FcmClient
+import com.bunch.push.infra.PushAttempt
+import com.bunch.push.infra.PushResponse
+import org.mockito.Mockito
 import com.bunch.push.domain.PushAlert
 import com.bunch.push.domain.PushAps
 import com.bunch.push.domain.PushPayload
@@ -46,8 +52,15 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @SpringBootTest(properties = [
+    "notification.push.fcm.enabled=true",
+    "notification.push.fcm.environment=SANDBOX",
+    "notification.push.fcm.project-id=bunch-test",
+    "notification.push.fcm.client-email=mock@example.test",
+    "notification.push.fcm.private-key=unused",
     "notification.push.device-encryption-key=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
 ])
 @ActiveProfiles("test")
@@ -89,6 +102,9 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     private lateinit var apns: ApnsClient
 
     @MockitoBean
+    private lateinit var fcm: FcmClient
+
+    @MockitoBean
     private lateinit var clock: Clock
 
     private var now = Instant.parse("2026-11-02T01:00:00Z")
@@ -112,7 +128,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Test
     fun `attempt is committed before HTTP and accepted job is sent once`() {
         val job = fixture()
-        respond(job, ApnsResponse(200, null)) {
+        respond(job, PushResponse(200, null)) {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
             assertThat(jobs.findById(job.id).orElseThrow().attempts).isEqualTo(1)
         }
@@ -140,7 +156,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
         val device = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
         `when`(apns.send(
             device.environment, device.topic, cipher.decrypt(device.tokenCiphertext), job.id, fitted, job.expiresAt
-        )).thenReturn(ApnsResponse(200, null))
+        )).thenReturn(PushResponse(200, null))
 
         assertThat(worker.runOnce()).isEqualTo(1)
 
@@ -162,7 +178,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
         jobs.saveAndFlush(invalid)
         now = now.plusSeconds(1)
         val valid = fixture()
-        respond(valid, ApnsResponse(200, null))
+        respond(valid, PushResponse(200, null))
 
         assertThat(worker.runOnce()).isEqualTo(1)
 
@@ -176,7 +192,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Test
     fun `transient failures retry after fifteen minutes and stop at five attempts`() {
         val job = fixture()
-        respond(job, ApnsResponse(503, "ServiceUnavailable"))
+        respond(job, PushResponse(503, "ServiceUnavailable"))
         repeat(5) { index ->
             assertThat(worker.runOnce()).isEqualTo(1)
             val current = jobs.findById(job.id).orElseThrow()
@@ -191,13 +207,13 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     fun `retry after is respected and provider failure does not delete the device`() {
         val job = fixture()
         val next = now.plus(Duration.ofMinutes(40))
-        respond(job, ApnsResponse(429, "TooManyRequests", next))
+        respond(job, PushResponse(429, "TooManyRequests", next))
         worker.runOnce()
         assertThat(jobs.findById(job.id).orElseThrow().availableAt).isEqualTo(next)
         now = now.plus(Duration.ofMinutes(15))
         assertThat(worker.runOnce()).isZero()
         now = next
-        respond(job, ApnsResponse(403, "InvalidProviderToken"))
+        respond(job, PushResponse(403, "InvalidProviderToken"))
         worker.runOnce()
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.FAILED)
         assertThat(devices.existsById(requireNotNull(job.deviceId))).isTrue()
@@ -219,7 +235,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Test
     fun `unregistered response removes only the token registration that was attempted`() {
         val job = fixture()
-        respond(job, ApnsResponse(410, "Unregistered"))
+        respond(job, PushResponse(410, "Unregistered"))
         worker.runOnce()
         assertThat(devices.existsById(requireNotNull(job.deviceId))).isFalse()
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.FAILED)
@@ -229,7 +245,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Test
     fun `old provider response preserves a replacement registration`() {
         val job = fixture()
-        respond(job, ApnsResponse(410, "Unregistered")) {
+        respond(job, PushResponse(410, "Unregistered")) {
             val current = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
             current.tokenHash = cipher.hash("ccdd")
             current.tokenCiphertext = cipher.encrypt("ccdd")
@@ -277,7 +293,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     fun `job of another category is still sent when one category is off`() {
         val job = fixture(type = NotificationType.MEMBER_JOINED)
         preference(job.recipientMemberId, enabled = true, categories = """{"FOLLOW":false}""")
-        respond(job, ApnsResponse(200, null))
+        respond(job, PushResponse(200, null))
 
         assertThat(worker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
@@ -286,7 +302,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
     @Test
     fun `job of a member without settings is still sent`() {
         val job = fixture(type = NotificationType.MEMBER_JOINED)
-        respond(job, ApnsResponse(200, null))
+        respond(job, PushResponse(200, null))
 
         assertThat(worker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
@@ -306,7 +322,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
             enabled = true,
             categories = """{"BUNDLE_NEWS":false,"MEMBER_ROLE":false,"FOLLOW":false,"REACTION":false}"""
         )
-        respond(job, ApnsResponse(200, null))
+        respond(job, PushResponse(200, null))
 
         assertThat(worker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
@@ -423,7 +439,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
                 "sourceBunchId" to ownerBunch
             )
         }
-        respond(job, ApnsResponse(200, null))
+        respond(job, PushResponse(200, null))
 
         assertThat(worker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
@@ -462,7 +478,161 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
         assertCancelledWithoutProvider(job, "RecipientUnavailable")
     }
 
-    private fun respond(job: PushJob, response: ApnsResponse, duringHttp: () -> Unit = {}) {
+    @Test
+    fun `unconfigured FCM cannot block APNs and FCM can run alone with Retry-After`() {
+        val android = fixture(provider = PushProvider.FCM_ANDROID)
+        val ios = fixture()
+        respond(ios, PushResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(ios.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+        assertThat(jobs.findById(android.id).orElseThrow().attempts).isZero()
+
+        `when`(apns.configured()).thenReturn(false)
+        val next = now.plusSeconds(1800)
+        respondFcm(android, PushResponse(429, "QUOTA_EXCEEDED", next))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(android.id).orElseThrow().availableAt).isEqualTo(next)
+        now = next
+        respondFcm(android, PushResponse(403, "SENDER_ID_MISMATCH"))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(android.id).orElseThrow().status).isEqualTo(PushJobStatus.FAILED)
+        assertThat(devices.existsById(requireNotNull(android.deviceId))).isTrue()
+    }
+
+    @Test
+    fun `mixed delivery invalidates only current unregistered Android device`() {
+        val android = fixture(provider = PushProvider.FCM_ANDROID)
+        val ios = fixture()
+        respondFcm(android, PushResponse(404, "UNREGISTERED"))
+        respond(ios, PushResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(2)
+        assertThat(jobs.findById(ios.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+        assertThat(devices.existsById(requireNotNull(android.deviceId))).isFalse()
+    }
+
+    @Test
+    fun `FCM rechecks eligibility and expiration and preserves registration replaced during HTTP`() {
+        val expired = fixture(createdAt = now.minus(Duration.ofDays(1)), provider = PushProvider.FCM_ANDROID)
+        val muted = fixture(provider = PushProvider.FCM_ANDROID)
+        preference(muted.recipientMemberId, false, "{}")
+        val active = fixture(provider = PushProvider.FCM_ANDROID)
+        respondFcm(active, PushResponse(404, "UNREGISTERED")) {
+            val device = devices.findById(requireNotNull(active.deviceId)).orElseThrow()
+            device.registeredAt = now.plusSeconds(1)
+            devices.saveAndFlush(device)
+        }
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(devices.existsById(requireNotNull(active.deviceId))).isTrue()
+        assertThat(jobs.findById(expired.id).orElseThrow().lastErrorCode).isEqualTo("Expired")
+        assertThat(jobs.findById(muted.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+    }
+
+    @Test
+    fun `disabled FCM expires stale jobs without consuming live work even when APNs is off`() {
+        val expired = fixture(createdAt = now.minus(Duration.ofHours(24)), provider = PushProvider.FCM_IOS)
+        val live = fixture(provider = PushProvider.FCM_ANDROID)
+        `when`(apns.configured()).thenReturn(false)
+        assertThat(worker.runOnce()).isZero()
+        val failed = jobs.findById(expired.id).orElseThrow()
+        assertThat(failed.status).isEqualTo(PushJobStatus.FAILED)
+        assertThat(failed.lastErrorCode).isEqualTo("Expired")
+        assertThat(failed.attempts).isZero()
+        assertThat(jobs.findById(live.id).orElseThrow().status).isEqualTo(PushJobStatus.PENDING)
+        respondFcm(live, PushResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(live.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+    }
+
+    @Test
+    fun `scheduled APNs polling continues while the FCM request is blocked`() {
+        val android = fixture(provider = PushProvider.FCM_ANDROID)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        respondFcm(android, PushResponse(200, null)) {
+            entered.countDown()
+            check(release.await(10, TimeUnit.SECONDS))
+        }
+        try {
+            worker.poll()
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue()
+            val ios = fixture()
+            respond(ios, PushResponse(200, null))
+            worker.poll()
+            assertThat(jobs.findById(ios.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+        } finally {
+            release.countDown()
+            val sender = org.springframework.test.util.ReflectionTestUtils.getField(worker, "fcmPoll") as Thread
+            assertThat(sender.join(Duration.ofSeconds(5))).isTrue()
+        }
+        assertThat(jobs.findById(android.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+    }
+
+    @Autowired
+    private lateinit var registrations: PushDeviceService
+
+    @Test
+    fun `late APNs invalidation after iOS upgrade leaves the new FCM registration intact`() {
+        val job = fixture()
+        val old = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
+        val fid = "cAbCdEfGhIjKlMnOpQrS01"
+        respond(job, PushResponse(410, "Unregistered")) {
+            registrations.registerFcm(
+                old.memberId, old.sessionId, old.installationId,
+                FcmDeviceRequest("IOS", fid, old.environment, old.authorizationStatus)
+            )
+        }
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        val current = devices.findAllByMemberId(old.memberId).single()
+        assertThat(current.provider).isEqualTo(PushProvider.FCM_IOS)
+        assertThat(cipher.decrypt(current.tokenCiphertext)).isEqualTo(fid)
+    }
+
+    @Test
+    fun `iOS FCM routes independently of direct APNs credentials`() {
+        val job = fixture(provider = PushProvider.FCM_IOS)
+        `when`(apns.configured()).thenReturn(false)
+        respondFcm(job, PushResponse(200, null))
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
+    }
+
+    @Test
+    fun `late FCM unregistered cannot invalidate rotated iOS FID`() {
+        val job = fixture(provider = PushProvider.FCM_IOS)
+        val old = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
+        val fid = "eAbCdEfGhIjKlMnOpQrS03"
+        respondFcm(job, PushResponse(404, "UNREGISTERED")) {
+            registrations.registerFcm(
+                old.memberId, old.sessionId, old.installationId,
+                FcmDeviceRequest("IOS", fid, old.environment, old.authorizationStatus)
+            )
+        }
+        assertThat(worker.runOnce()).isEqualTo(1)
+        assertThat(jobs.findById(job.id).orElseThrow().status).isEqualTo(PushJobStatus.CANCELLED)
+        assertThat(cipher.decrypt(devices.findById(old.id).orElseThrow().tokenCiphertext)).isEqualTo(fid)
+    }
+
+    private fun respondFcm(job: PushJob, response: PushResponse, duringHttp: () -> Unit = {}) {
+        val device = devices.findById(requireNotNull(job.deviceId)).orElseThrow()
+        val token = cipher.decrypt(device.tokenCiphertext)
+        val fallback = PushAttempt(
+            job.id, 1, device.id, device.memberId, device.tokenHash, device.registeredAt,
+            device.environment, device.topic, device.tokenCiphertext, job.payload, job.expiresAt, device.provider
+        )
+        `when`(fcm.configured()).thenReturn(true)
+        Mockito.doAnswer {
+            val attempt = it.getArgument<PushAttempt>(0)
+            assertThat(attempt.jobId).isEqualTo(job.id)
+            assertThat(attempt.provider).isEqualTo(device.provider)
+            assertThat(it.getArgument<String>(1)).isEqualTo(token)
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+            duringHttp()
+            response
+        }.`when`(fcm).send(Mockito.any() ?: fallback, Mockito.anyString())
+    }
+
+    private fun respond(job: PushJob, response: PushResponse, duringHttp: () -> Unit = {}) {
         `when`(apns.send(
             PushDeviceEnvironment.SANDBOX, "test.bunch",
             cipher.decrypt(devices.findById(requireNotNull(job.deviceId)).orElseThrow().tokenCiphertext),
@@ -500,6 +670,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
 
     private fun fixture(
         createdAt: Instant = now,
+        provider: PushProvider = PushProvider.APNS,
         type: NotificationType = NotificationType.MEMBER_JOINED,
         target: (memberId: Long, bunchId: Long) -> Map<String, Any?> = { _, bunchId ->
             mapOf("kind" to NotificationTargetKind.MEMBERS.name, "bunchId" to bunchId)
@@ -513,7 +684,7 @@ class PushWorkerIntegrationTest : BunchIntegrationSupport() {
         val token = UUID.randomUUID().toString().replace("-", "")
         val device = devices.saveAndFlush(PushDevice(
             installationId = UUID.randomUUID(), memberId = memberId, sessionId = sid,
-            environment = PushDeviceEnvironment.SANDBOX, topic = "test.bunch",
+            provider = provider, environment = PushDeviceEnvironment.SANDBOX, topic = "test.bunch",
             tokenCiphertext = cipher.encrypt(token), tokenHash = cipher.hash(token),
             authorizationStatus = PushAuthorizationStatus.AUTHORIZED, registeredAt = now
         ))

@@ -46,7 +46,7 @@ class ApnsClient(
         jobId: UUID,
         payload: PushPayload,
         expiresAt: Instant
-    ): ApnsResponse {
+    ): PushResponse {
         require(deviceToken.matches(Regex("[0-9a-f]+")))
         val bytes = mapper.writeValueAsBytes(payload)
         require(bytes.size <= 4096)
@@ -70,16 +70,16 @@ class ApnsClient(
                     ?: "UnexpectedResponse"
             }
             if (reason == "ExpiredProviderToken") expiredProviderToken(now)
-            ApnsResponse(
+            PushResponse(
                 response.statusCode(),
                 reason,
                 response.headers().firstValue("retry-after").orElse(null)?.let { retryAfter(it, now) }
             )
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            ApnsResponse(503, "ConnectionFailure")
+            PushResponse(503, "ConnectionFailure")
         } catch (_: java.io.IOException) {
-            ApnsResponse(503, "ConnectionFailure")
+            PushResponse(503, "ConnectionFailure")
         }
     }
 

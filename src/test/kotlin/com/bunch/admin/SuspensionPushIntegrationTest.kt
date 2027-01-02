@@ -26,7 +26,7 @@ import com.bunch.push.domain.PushDeviceRepository
 import com.bunch.push.domain.PushJob
 import com.bunch.push.domain.PushJobRepository
 import com.bunch.push.domain.PushJobStatus
-import com.bunch.push.infra.ApnsResponse
+import com.bunch.push.infra.PushResponse
 import com.bunch.push.domain.PushAlert
 import com.bunch.push.domain.PushAps
 import com.bunch.push.api.dto.PushDeviceRegistrationRequest
@@ -140,7 +140,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         `when`(clock.instant()).thenAnswer { now }
         `when`(clock.zone).thenReturn(ZoneOffset.UTC)
         `when`(apns.configured()).thenReturn(true)
-        stubApns(ApnsResponse(200, null))
+        stubApns(PushResponse(200, null))
     }
 
     @AfterEach
@@ -580,7 +580,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         val reporter = member()
         val reporterBunch = publicBunch(reporter)
 
-        stubApns(ApnsResponse(503, "ServiceUnavailable"))
+        stubApns(PushResponse(503, "ServiceUnavailable"))
 
         reportActions.act(
             adminId,
@@ -605,7 +605,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
 
         // After 15 minutes pass, APNs 200 marks it SENT.
         now = now.plus(Duration.ofMinutes(5))
-        stubApns(ApnsResponse(200, null))
+        stubApns(PushResponse(200, null))
         assertThat(pushWorker.runOnce()).isEqualTo(1)
         assertThat(jobs.findById(retrying.id).orElseThrow().status).isEqualTo(PushJobStatus.SENT)
     }
@@ -767,7 +767,7 @@ class SuspensionPushIntegrationTest : BunchIntegrationSupport() {
         )!!
     }
 
-    private fun stubApns(response: ApnsResponse) {
+    private fun stubApns(response: PushResponse) {
         `when`(
             apns.send(
                 anyArg(PushDeviceEnvironment.SANDBOX),

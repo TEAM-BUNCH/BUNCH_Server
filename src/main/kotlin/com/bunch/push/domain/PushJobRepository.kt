@@ -22,11 +22,32 @@ interface PushJobRepository : JpaRepository<PushJob, UUID> {
         dedupeKey: String
     ): Boolean
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    fun findFirstByStatusAndAvailableAtLessThanEqualOrderByAvailableAtAscCreatedAtAscIdAsc(
-        status: PushJobStatus,
-        now: Instant
-    ): PushJob?
+    @Query(
+        value = """
+            SELECT j.* FROM push_jobs j
+            LEFT JOIN push_devices d ON d.id = j.device_id
+            WHERE j.status = 'PENDING' AND j.available_at <= :now
+              AND (d.provider IN (:providers) OR j.device_id IS NULL)
+            ORDER BY j.available_at, j.created_at, j.id
+            LIMIT 1 FOR UPDATE OF j SKIP LOCKED
+        """,
+        nativeQuery = true
+    )
+    fun nextPending(providers: List<String>, now: Instant): PushJob?
+
+    @Modifying
+    @Query(
+        value = """
+            UPDATE push_jobs SET status = 'FAILED', last_error_code = 'Expired'
+            WHERE id IN (
+                SELECT j.id FROM push_jobs j JOIN push_devices d ON d.id = j.device_id
+                WHERE j.status = 'PENDING' AND j.expires_at <= :now AND d.provider IN (:providers)
+                ORDER BY j.expires_at, j.id LIMIT 500 FOR UPDATE OF j SKIP LOCKED
+            )
+        """,
+        nativeQuery = true
+    )
+    fun expirePending(providers: List<String>, now: Instant): Int
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select j from PushJob j where j.id = :id")

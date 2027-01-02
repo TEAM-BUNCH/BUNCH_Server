@@ -57,3 +57,5 @@ APNs가 접수한 뒤 서버가 응답을 기록하지 못하면 같은 작업�
 - [알림 저장 #57](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/57) · [기기별 푸시 #65](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/65) · [카테고리 설정 #120](https://github.com/TEAM-BUNCH/BUNCH_Server/pull/120)
 - [푸시 계약](../specs/notification/push.md) · [알림 저장 계약](../specs/notification/storage.md) · [작업 등록](../../src/main/kotlin/com/bunch/push/application/PushJobWriter.kt) · [전송과 결과 처리](../../src/main/kotlin/com/bunch/push/infra/PushWorker.kt)
 - [가입과 알림의 원자성 테스트](../../src/test/kotlin/com/bunch/notification/NotificationPushAtomicIntegrationTest.kt) · [기기 재등록·취소·재시도 테스트](../../src/test/kotlin/com/bunch/push/PushWorkerIntegrationTest.kt)
+
+후속 제안 · [019. 신규 앱 FCM 발송과 직접 APNs 전환](019-fcm-transition.md)
